@@ -43,18 +43,18 @@ class SkillTests(unittest.TestCase):
                 self.ok(self.cli(root, 'init', '--yes', '--agent', agent, '--offline'))
                 for name in SKILL_NAMES:
                     canonical = root / f'skills/{name}/SKILL.md'
-                    self.assertEqual(canonical.read_text(), resources[f'skills/{name}/SKILL.md'])
-                    metadata = yaml.safe_load(canonical.read_text().split('---', 2)[1])
+                    self.assertEqual(canonical.read_text(encoding='utf-8'), resources[f'skills/{name}/SKILL.md'])
+                    metadata = yaml.safe_load(canonical.read_text(encoding='utf-8').split('---', 2)[1])
                     self.assertEqual(set(metadata), {'name', 'description'})
                     self.assertEqual(metadata['name'], name)
                     self.assertTrue(metadata['description'].strip())
                     documents = [canonical]
                     if directory:
                         entry = root / f'{directory}/skills/{name}/SKILL.md'
-                        self.assertEqual(yaml.safe_load(entry.read_text().split('---', 2)[1]), metadata)
+                        self.assertEqual(yaml.safe_load(entry.read_text(encoding='utf-8').split('---', 2)[1]), metadata)
                         documents.append(entry)
                     for document in documents:
-                        for link in re.findall(r'\]\(([^)]+)\)', document.read_text()):
+                        for link in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding='utf-8')):
                             self.assertTrue((document.parent / link).is_file(), f'{document}: {link}')
                 for name, source in GUIDE_SOURCES.items():
                     self.assertEqual((root / name).read_bytes(), (root / source).read_bytes())
@@ -75,14 +75,14 @@ class SkillTests(unittest.TestCase):
                 shutil.rmtree(root / f'.agents/skills/{name}')
             (root / 'AGENTS.md').write_bytes((ROOT / 'src/websmith/resources/rules/AGENTS.md').read_bytes())
             inventory_path = root / '.websmith/installed-files.json'
-            inventory = json.loads(inventory_path.read_text())
+            inventory = json.loads(inventory_path.read_text(encoding='utf-8'))
             inventory = {name: digest for name, digest in inventory.items()
                          if not name.startswith('skills/') and not any(
                              name.startswith(f'.agents/skills/{skill}/') for skill in SKILL_NAMES)}
             inventory['AGENTS.md'] = hashlib.sha256((root / 'AGENTS.md').read_bytes()).hexdigest()
-            inventory_path.write_text(json.dumps(inventory))
+            inventory_path.write_text(json.dumps(inventory), encoding='utf-8')
             for name in GUIDE_SOURCES:
-                (root / name.replace('.md', '.local.md')).write_text(f'Preferenze locali: {name}\n')
+                (root / name.replace('.md', '.local.md')).write_text(f'Preferenze locali: {name}\n', encoding='utf-8')
             self.ok(self.cli(root, 'render-page', 'home'))
             before = self.snapshot(root)
             self.ok(self.cli(root, 'update', '--offline', '--dry-run'))
@@ -95,7 +95,7 @@ class SkillTests(unittest.TestCase):
                     self.assertEqual(after[name], content, name)
             for name in SKILL_FILES:
                 self.assertEqual(after[name], (ROOT / name).read_bytes())
-            self.assertEqual(json.loads((root / '.websmith/project.json').read_text())['pending_instruction_updates'], [])
+            self.assertEqual(json.loads((root / '.websmith/project.json').read_text(encoding='utf-8'))['pending_instruction_updates'], [])
             self.ok(self.cli(root, 'update', '--offline'))
             self.assertEqual(after, self.snapshot(root))
 
@@ -105,25 +105,25 @@ class SkillTests(unittest.TestCase):
             self.ok(self.cli(root, 'init', '--yes', '--agent', 'claude', '--offline'))
             skill = root / 'skills/editor/SKILL.md'
             reference = root / GUIDE_SOURCES['EDITORIAL_RULES.md']
-            skill.write_text('Procedura personalizzata da conservare\n')
-            reference.write_text('Vecchie regole di base\n')
+            skill.write_text('Procedura personalizzata da conservare\n', encoding='utf-8')
+            reference.write_text('Vecchie regole di base\n', encoding='utf-8')
             self.ok(self.cli(root, 'update', '--offline'))
-            self.assertEqual(skill.read_text(), 'Procedura personalizzata da conservare\n')
+            self.assertEqual(skill.read_text(encoding='utf-8'), 'Procedura personalizzata da conservare\n')
             proposals = list((root / '.websmith/update-proposals').glob('*/skills/editor/SKILL.md'))
             self.assertEqual(len(proposals), 1)
             self.assertEqual(proposals[0].read_bytes(), (ROOT / 'skills/editor/SKILL.md').read_bytes())
             self.assertEqual(reference.read_bytes(), (ROOT / GUIDE_SOURCES['EDITORIAL_RULES.md']).read_bytes())
             backups = list((root / '.websmith/update-backups').glob('*/*/skills/editor/references/EDITORIAL_RULES.md'))
-            self.assertEqual([p.read_text() for p in backups], ['Vecchie regole di base\n'])
+            self.assertEqual([p.read_text(encoding='utf-8') for p in backups], ['Vecchie regole di base\n'])
 
     def test_legacy_download_paths_remain_complete_and_generated(self):
         resources = ROOT / 'src/websmith/resources'
         for name in LEGACY_FILES:
             self.assertTrue((resources / name).is_file(), name)
         for name, expected in legacy_projections(ROOT).items():
-            self.assertEqual((resources / name).read_text(), expected, name)
+            self.assertEqual((resources / name).read_text(encoding='utf-8'), expected, name)
         # Older agents have no skills/ directory: mail instructions must be inline.
-        instructions = (resources / 'rules/AGENTS.md').read_text()
+        instructions = (resources / 'rules/AGENTS.md').read_text(encoding='utf-8')
         self.assertIn('.venv/bin/python scripts/check-mail.py --all-messages', instructions)
         self.assertIn('BODY.PEEK', instructions)
 
@@ -142,7 +142,7 @@ class SkillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             cache = root / 'current.json'
-            cache.write_text(json.dumps({'revision': 'old', 'files': {name: '# Old\n' for name in LEGACY_FILES}}))
+            cache.write_text(json.dumps({'revision': 'old', 'files': {name: '# Old\n' for name in LEGACY_FILES}}), encoding='utf-8')
             before = cache.read_bytes()
             with patch.dict('os.environ', {}, clear=True), patch.object(rule_source, 'cache_root', return_value=root), patch.object(rule_source, 'download') as download:
                 with self.assertRaisesRegex(ValueError, 'scaricare anche le skill'):

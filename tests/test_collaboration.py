@@ -32,9 +32,9 @@ class CollaborationTests(unittest.TestCase):
                     '--url', 'https://miosito.it', '--agent', 'codex', '--offline')
         self.page = 'contents/it/pages/home.md'
         source = self.giovanni / self.page
-        source.write_text(source.read_text().split('## Pagina di esempio')[0] +
-                          '## Un sito condiviso\n\n' + '\n'.join(f'Riga {i}.' for i in range(30)) + '\n')
-        (self.giovanni / 'TONE_OF_VOICE.local.md').write_text('Voce comune del gruppo.\n')
+        source.write_text(source.read_text(encoding='utf-8').split('## Pagina di esempio')[0] +
+                          '## Un sito condiviso\n\n' + '\n'.join(f'Riga {i}.' for i in range(30)) + '\n', encoding='utf-8')
+        (self.giovanni / 'TONE_OF_VOICE.local.md').write_text('Voce comune del gruppo.\n', encoding='utf-8')
         (self.giovanni / 'media/shared.bin').write_bytes(b'original\x00image')
         for config, name in [(self.config_g, 'Giovanni'), (self.config_m, 'Marta')]:
             self.ok('configure', config=config, catalog=str(self.catalog), name=name, email=name.lower() + '@example.test')
@@ -75,7 +75,7 @@ class CollaborationTests(unittest.TestCase):
 
     def edit(self, root, old, new):
         path = root / self.page
-        path.write_text(path.read_text().replace(old, new))
+        path.write_text(path.read_text(encoding='utf-8').replace(old, new), encoding='utf-8')
 
     def conflict(self):
         self.edit(self.giovanni, 'Riga 5.', 'Testo di Giovanni.')
@@ -86,7 +86,7 @@ class CollaborationTests(unittest.TestCase):
         output = self.ok_cli(self.root, 'collaboration', '--config', self.config_m, 'list')
         self.assertIn('miosito', output)
         self.assertIn('miosito.it', output)
-        self.assertEqual((self.marta / 'TONE_OF_VOICE.local.md').read_text(), 'Voce comune del gruppo.\n')
+        self.assertEqual((self.marta / 'TONE_OF_VOICE.local.md').read_text(encoding='utf-8'), 'Voce comune del gruppo.\n')
         self.assertTrue((self.marta / '.agents/skills/collaboration/SKILL.md').is_file())
         before = self.head()
         self.ok('share', self.marta)
@@ -108,7 +108,7 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(before, self.working_files(self.marta))
         self.assertEqual(old_state, (self.marta / c.STATE).read_bytes())
         self.ok('sync', self.marta)
-        text = (self.marta / self.page).read_text()
+        text = (self.marta / self.page).read_text(encoding='utf-8')
         self.assertIn('Giovanni aggiorna l’apertura.', text)
         self.assertIn('Marta aggiorna la chiusura.', text)
         self.assertEqual(remote, self.head())  # Receiving never sends local edits.
@@ -159,11 +159,11 @@ class CollaborationTests(unittest.TestCase):
         self.assertFalse((self.marta / 'media/shared.bin').exists())
 
     def test_generated_output_machine_state_and_secrets_are_not_shared(self):
-        (self.giovanni / 'media/.env.local').write_text('NOT-A-REAL-SECRET')
-        (self.giovanni / 'media/private.key').write_text('NOT-A-REAL-KEY')
-        (self.giovanni / '.websmith/private.json').write_text('personal data')
+        (self.giovanni / 'media/.env.local').write_text('NOT-A-REAL-SECRET', encoding='utf-8')
+        (self.giovanni / 'media/private.key').write_text('NOT-A-REAL-KEY', encoding='utf-8')
+        (self.giovanni / '.websmith/private.json').write_text('personal data', encoding='utf-8')
         (self.giovanni / 'web').mkdir(exist_ok=True)
-        (self.giovanni / 'web/index.html').write_text('local preview')
+        (self.giovanni / 'web/index.html').write_text('local preview', encoding='utf-8')
         (self.giovanni / 'media/new.webp').write_bytes(b'new image')
         self.ok('share', self.giovanni)
         tracked = c.git('ls-tree', '-r', '--name-only', 'refs/heads/main', repo=self.remote).stdout.decode()
@@ -179,7 +179,7 @@ class CollaborationTests(unittest.TestCase):
     def test_validation_blocks_invalid_content_before_upload(self):
         before = self.head()
         source = self.marta / self.page
-        source.write_text(source.read_text().replace('slug: home\n', ''))
+        source.write_text(source.read_text(encoding='utf-8').replace('slug: home\n', ''), encoding='utf-8')
         content = source.read_bytes()
         state = (self.marta / c.STATE).read_bytes()
         result, output = self.invoke('share', self.marta)
@@ -220,8 +220,8 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(state, (self.marta / c.STATE).read_bytes())
         self.ok('share', self.marta)
         self.ok('sync', self.giovanni)
-        self.assertIn('Marta condivide.', (self.giovanni / self.page).read_text())
-        self.assertIn('Giovanni arriva prima.', (self.marta / self.page).read_text())
+        self.assertIn('Marta condivide.', (self.giovanni / self.page).read_text(encoding='utf-8'))
+        self.assertIn('Giovanni arriva prima.', (self.marta / self.page).read_text(encoding='utf-8'))
 
     def test_open_does_not_overwrite_existing_destination(self):
         before = self.working_files(self.marta)
@@ -251,7 +251,7 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(state, (self.marta / c.STATE).read_bytes())
         self.ok('sync', self.marta)
         self.assertFalse((self.marta / 'media/shared.bin').exists())
-        self.assertIn('Nuova apertura.', (self.marta / self.page).read_text())
+        self.assertIn('Nuova apertura.', (self.marta / self.page).read_text(encoding='utf-8'))
 
     def test_files_outside_site_sources_remain_in_remote_repository(self):
         remote = self.head().decode().strip()
@@ -289,7 +289,7 @@ class CollaborationTests(unittest.TestCase):
         opened = self.root / 'Marta altro'
         self.ok('open', config=self.config_m, site_id='altro', destination=opened)
         self.assertEqual(c.state_for(opened)['path'], 'sites/altro')
-        self.assertNotIn('Marta modifica solo miosito.', (opened / self.page).read_text())
+        self.assertNotIn('Marta modifica solo miosito.', (opened / self.page).read_text(encoding='utf-8'))
         content = c.git('show', 'refs/heads/main:sites/miosito/' + self.page, repo=self.remote).stdout.decode()
         self.assertIn('Marta modifica solo miosito.', content)
 
@@ -308,16 +308,16 @@ class CollaborationTests(unittest.TestCase):
     @unittest.skipIf(os.name == 'nt', 'POSIX symlinks')
     def test_symlink_and_remote_failure_preserve_sources(self):
         outside = self.root / 'outside.txt'
-        outside.write_text('Outside source')
+        outside.write_text('Outside source', encoding='utf-8')
         (self.marta / 'media/link.txt').symlink_to(outside)
         before = self.head()
         result, _ = self.invoke('share', self.marta)
         self.assertEqual(result, 2)
         self.assertEqual(before, self.head())
-        self.assertEqual(outside.read_text(), 'Outside source')
+        self.assertEqual(outside.read_text(encoding='utf-8'), 'Outside source')
         (self.marta / 'media/link.txt').unlink()
         c.git('config', 'remote.unused.url', 'https://example.test', repo=self.marta / c.REPO)
-        state = json.loads((self.marta / c.STATE).read_text())
+        state = json.loads((self.marta / c.STATE).read_text(encoding='utf-8'))
         state['remote'] = str(self.root / 'absent.git')
         (self.marta / c.STATE).write_bytes(c.encoded(state))
         before = self.working_files(self.marta)

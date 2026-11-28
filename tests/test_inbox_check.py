@@ -25,7 +25,7 @@ class InboxCheckTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.credentials = self.root / 'credentials'
         self.credentials.write_text('uid: trtalks\npasswd: current-test-password\n'
-            'Nome utente: trtalks@techreloaded.it\nPassword: Usa la password dell’account email.\n')
+            'Nome utente: trtalks@techreloaded.it\nPassword: Usa la password dell’account email.\n', encoding='utf-8')
         self.args = SimpleNamespace(site_id='example', site_root=None, credentials_file=self.credentials,
             limit=20, max_message_bytes=10000000, timeout=15, headers_only=False)
 
@@ -36,13 +36,13 @@ class InboxCheckTests(unittest.TestCase):
 
     def test_password_ignores_provider_instruction_and_reads_passwd(self):
         self.assertEqual(inbox_check.password_from_file(self.credentials), 'current-test-password')
-        self.credentials.write_text('Nome utente: trtalks@techreloaded.it\nPassword: only-test-password\n')
+        self.credentials.write_text('Nome utente: trtalks@techreloaded.it\nPassword: only-test-password\n', encoding='utf-8')
         self.assertEqual(inbox_check.password_from_file(self.credentials), 'only-test-password')
 
     def test_instruction_only_and_conflicting_passwords_do_not_connect(self):
         for content in ('Password: Usa la password dell’account email.\n',
                         'passwd: one-test-password\nPassword: another-test-password\n'):
-            self.credentials.write_text(content)
+            self.credentials.write_text(content, encoding='utf-8')
             result, code, connect = self.check(Mailbox({}))
             self.assertEqual(code, 2)
             self.assertEqual(result['error']['code'], 'credentials_invalid')
@@ -152,7 +152,7 @@ class InboxCheckTests(unittest.TestCase):
         self.assertEqual(result['error']['code'], 'invalid_site')
         connect.assert_not_called()
         self.args.site_id = 'example'
-        self.credentials.write_text('Nome utente: personal@example.test\nPassword: test-password\n')
+        self.credentials.write_text('Nome utente: personal@example.test\nPassword: test-password\n', encoding='utf-8')
         result, code, connect = self.check(Mailbox({}))
         self.assertEqual(code, 2)
         self.assertEqual(result['error']['code'], 'credentials_invalid')
