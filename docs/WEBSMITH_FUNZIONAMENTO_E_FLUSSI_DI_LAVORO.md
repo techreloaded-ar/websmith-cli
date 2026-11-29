@@ -111,9 +111,9 @@ Prepara un manifest, una homepage Markdown, template, un componente di esempio, 
 
 | Percorso iniziale | Contenuto |
 | --- | --- |
-| `websmith.yaml` | Lingue, percorsi, template, asset, routing e altre impostazioni operative. |
+| `.websmith/websmith.yaml` | Lingue, percorsi, template, asset, routing e altre impostazioni operative. |
 | `AGENTS.md` | Coordinamento e scelta delle skill. |
-| `skills/` | Skill editor, composer, tov, mail e collaboration, con regole e strumenti dedicati. |
+| `.websmith/skills/` | Skill editor, composer, tov, mail e collaboration, con regole e strumenti dedicati. |
 | `COMPOSITION_GUIDE.md` | Copia di compatibilità della guida nella skill composer. |
 | `TONE_OF_VOICE.md` | Copia di compatibilità dei parametri nella skill tov. |
 | `EDITORIAL_RULES.md` | Copia di compatibilità delle regole nella skill editor. |
@@ -142,7 +142,7 @@ Dati editoriali senza destinazione dichiarata, riferimenti irrisolti o input amb
 
 Le regole originali si trovano nelle cartelle `references/` delle rispettive
 skill e sono distribuite separatamente dal programma. `init` installa le skill
-nel sito, insieme alle copie di compatibilità delle guide nella radice.
+nel sito sotto `.websmith/skills/`, senza copie delle guide nella radice.
 Il codice gestisce distribuzione e installazione senza incorporare le regole.
 
 | Documento | Ambito |
@@ -161,14 +161,18 @@ e gli eventuali `references/` e `scripts/`. I modelli di ingresso sono in
 `agent-config/`. Le regole appartengono alla skill responsabile: le altre le
 richiamano senza mantenerne copie manuali.
 
-Nei siti vengono installate le stesse cartelle `skills/`. Codex le scopre tramite
+Nei siti vengono installate le skill sotto `.websmith/skills/`. Codex le scopre tramite
 brevi punti di ingresso sotto `.agents/skills/`; Claude tramite `.claude/skills/`
 e `CLAUDE.md`. Le procedure restano solo nelle skill centrali. `websmith-site`
 continua a indirizzare ad `AGENTS.md` per compatibilità. Con agente `none` vengono
 installate le skill, senza i punti di ingresso specifici di Codex o Claude.
 
-Le guide nella radice sono copie di compatibilità derivate dalle regole delle
-skill; i file `.local.md` restano nella radice e conservano le personalizzazioni.
+Le guide sono nelle rispettive skill; i file `.local.md` sono in `local-skills/`.
+Da `0.1.0a12`, `update` migra le installazioni precedenti: manifest e script
+finiscono in `.websmith/`, le personalizzazioni in `local-skills/`. Le vecchie
+guide e i riferimenti modificati hanno copie di recupero. Le destinazioni con
+contenuti diversi bloccano l’operazione senza sovrascritture. I file di ingresso
+restano nella radice, nascosti nel Finder su macOS.
 Per composer vale anche l'eventuale guida diversa dichiarata dal manifest.
 
 Nel repository i vecchi percorsi sotto `src/websmith/resources/rules/` restano
@@ -232,11 +236,13 @@ state modificate direttamente. Le basi sostituite sono conservate per recupero
 in `.websmith/update-backups/VERSIONE/IMPRONTA/`; quelle copie non sono regole attive.
 
 Le personalizzazioni vanno esclusivamente nei file facoltativi corrispondenti:
-`COMPOSITION_GUIDE.local.md`, `TONE_OF_VOICE.local.md`, `EDITORIAL_RULES.local.md`.
+`local-skills/COMPOSITION_GUIDE.local.md`, `local-skills/TONE_OF_VOICE.local.md`, `local-skills/EDITORIAL_RULES.local.md`.
 L'agente legge prima la base e poi il file locale: il locale integra la base e
 prevale sui punti che modifica. Quando l'utente chiede una modifica alle regole,
 l'agente scrive solo nel file locale. `init` non crea file locali vuoti;
-la loro assenza è normale. `update` non li crea, modifica o elimina.
+la loro assenza è normale. `update` li sposta dalla radice in `local-skills/`
+conservandone il contenuto e aggiornando i riferimenti ai percorsi spostati.
+Gli originali con riferimenti modificati restano nelle copie di recupero.
 
 Per gli altri punti di ingresso (`AGENTS.md`, skill, `CLAUDE.md`) resta il confronto
 con le impronte: i file personalizzati o privi di una base nota sono conservati,
@@ -244,7 +250,8 @@ con proposte in `.websmith/update-proposals/VERSIONE/`. Se viene proposta una nu
 versione di `AGENTS.md`, integrarne i riferimenti alle coppie base/locale perché
 l'agente applichi il nuovo modello. Le proposte modificate non sono sovrascritte.
 
-Il comando conserva contenuti, manifest, template, CSS e HTML. Mantiene anche
+Il comando conserva contenuti, template, CSS e HTML. Il manifest viene spostato
+in `.websmith/websmith.yaml`, aggiornando i soli percorsi interessati. Mantiene anche
 il precedente `.websmith/rules.md`, segnalando che occorre
 verificare rimandi e conflitti. I metadati distinguono la versione usata per init
 da quella delle istruzioni proposte e registrano i file ancora da integrare.
@@ -273,7 +280,8 @@ websmith render-root-index
 
 Aprire `web/index.html` per l'anteprima. Per una pagina diversa usare il suo identificativo. `--all-langs` genera le versioni disponibili nei sorgenti, senza tradurre automaticamente il testo.
 
-I comandi riconoscono il sito dalla cartella con `websmith.yaml` e dalle sue sottocartelle. Per selezionarlo esplicitamente, mettere l'opzione globale `--site-root` prima del comando:
+I comandi riconoscono il sito dalla cartella con `.websmith/websmith.yaml`,
+oppure `websmith.yaml` nel formato precedente, e dalle sue sottocartelle. Per selezionarlo esplicitamente, mettere l'opzione globale `--site-root` prima del comando:
 
 ```bash
 websmith --site-root /percorso/del/sito validate-site

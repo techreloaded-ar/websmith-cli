@@ -11,7 +11,7 @@ SKILL_FILES = tuple(f'skills/{name}/SKILL.md' for name in SKILL_NAMES) + tuple(G
     'skills/mail/scripts/check-mail.py',
     'skills/collaboration/references/COLLABORATION_GUIDE.md',
 )
-AGENT_FILES = ('agent-config/AGENTS.md', 'agent-config/CLAUDE.md',
+AGENT_FILES = ('agent-config/AGENTS.md', 'agent-config/ENTRY.md', 'agent-config/CLAUDE.md',
                'agent-config/WEBSMITH_SITE_SKILL.md')
 LEGACY_FILES = tuple('rules/' + name for name in (
     'AGENTS.md', 'COMPOSITION_GUIDE.md', 'TONE_OF_VOICE.md',
@@ -33,4 +33,10 @@ def legacy_projections(root):
     dispatcher = (root / 'agent-config/AGENTS.md').read_text(encoding='utf-8')
     mail = (root / 'skills/mail/references/MAIL_GUIDE.md').read_text(encoding='utf-8')
     files['rules/AGENTS.md'] = dispatcher + '\n## Posta nelle installazioni precedenti\n\n' + mail
+    # Older executables install guides and overrides in the site root.
+    for name, text in files.items():
+        files[name] = text.replace('.websmith/skills/', 'skills/').replace(
+            '.websmith/websmith.yaml', 'websmith.yaml').replace('local-skills/', '').replace(
+            'nella cartella **`` del sito**', 'nella **radice del sito**').replace(
+            ' (oppure `websmith.yaml` nei siti precedenti)', '')
     return files

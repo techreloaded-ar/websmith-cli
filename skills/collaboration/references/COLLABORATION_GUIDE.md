@@ -110,9 +110,11 @@ Websmith richiede un nuovo confronto. La validazione tecnica resta obbligatoria.
 ## Sorgenti condivise e dati personali
 
 Sono condivisi il manifest, i sorgenti dichiarati dal sito, template, componenti,
-CSS, media, guide di composizione, `AGENTS.md`, `CLAUDE.md` e le tre guide di base
-con le rispettive varianti `.local.md`. Queste varianti esprimono le regole del
-sito condivise dal gruppo; non sono preferenze personali del computer.
+CSS, media, guide di composizione, `AGENTS.md`, `CLAUDE.md`, gli script specifici
+del sito in `.websmith/scripts/` e le personalizzazioni in `local-skills/`.
+Il manifest può essere in `.websmith/websmith.yaml` oppure nella radice nel
+formato precedente. Gli altri metadati di `.websmith/` restano locali.
+Le personalizzazioni in `local-skills/` esprimono le regole del sito condivise dal gruppo; non sono preferenze personali del computer.
 
 Restano locali l'output generato, le bozze email non entrate nei sorgenti, la cache,
 le credenziali, lo stato dell'installazione e della collaborazione. I percorsi

@@ -11,7 +11,9 @@ eventuali `references/` e `scripts/`. I modelli di ingresso per i siti sono in
 I file in `src/websmith/resources/rules/` sono copie generate per le installazioni
 precedenti: modificarne le sorgenti e poi eseguire
 `python3 scripts/sync-legacy-instructions.py`. Verificare con `--check`.
-Le personalizzazioni `.local.md` rimangono nella radice dei siti.
+Nei siti installati la parte tecnica è in `.websmith/` e le personalizzazioni
+`.local.md` sono in `local-skills/`. Le sorgenti di questo repository restano
+in `skills/` e `agent-config/`.
 
 ## Prompt «c’è posta per me?»
 

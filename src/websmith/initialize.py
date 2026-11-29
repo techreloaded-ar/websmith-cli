@@ -15,9 +15,10 @@ import yaml
 
 from . import __version__
 from .instruction_bundle import GUIDE_SOURCES, SKILL_FILES, SKILL_NAMES
+from .layout import MANIFEST, manifest_path, installed_path, hide_entry_points
 
 BASE_GUIDES = ('COMPOSITION_GUIDE.md', 'TONE_OF_VOICE.md', 'EDITORIAL_RULES.md')
-MANAGED_GUIDES = (*BASE_GUIDES, *GUIDE_SOURCES.values())
+MANAGED_GUIDES = (*BASE_GUIDES, *GUIDE_SOURCES.values(), *(installed_path(p) for p in GUIDE_SOURCES.values()))
 
 
 def slug(value: str) -> str:
@@ -33,10 +34,9 @@ def agent_files(agent: str, resources: dict[str, str] | None = None) -> dict[str
     if resources is None:
         from .rule_source import load
         resources, _ = load(offline=True)
-    files = {'AGENTS.md': resources['agent-config/AGENTS.md']}
-    files.update({name: resources[name] for name in SKILL_FILES})
-    # Derived compatibility copies preserve existing manifests and old prompts.
-    files.update({name: resources[source] for name, source in GUIDE_SOURCES.items()})
+    files = {'AGENTS.md': resources['agent-config/ENTRY.md'],
+             '.websmith/AGENTS.md': resources['agent-config/AGENTS.md']}
+    files.update({installed_path(name): resources[name] for name in SKILL_FILES})
     if agent in {'codex', 'claude'}:
         directory = '.agents' if agent == 'codex' else '.claude'
         if agent == 'claude':
@@ -45,10 +45,10 @@ def agent_files(agent: str, resources: dict[str, str] | None = None) -> dict[str
         for name in SKILL_NAMES:
             canonical = resources[f'skills/{name}/SKILL.md']
             # Keep trigger metadata in the agent's discovery directory; all
-            # operational content and references live only under skills/.
+            # operational content and references live only under .websmith/skills/.
             frontmatter = canonical.split('---', 2)[:2]
             adapter = '---'.join(frontmatter) + '---\n\n'
-            adapter += f'Leggere e applicare [la skill {name}](../../../skills/{name}/SKILL.md). '
+            adapter += f'Leggere e applicare [la skill {name}](../../../.websmith/skills/{name}/SKILL.md). '
             adapter += 'Individuare la radice del sito e leggere AGENTS.md prima di operare.\n'
             files[f'{directory}/skills/{name}/SKILL.md'] = adapter
     return files
@@ -60,7 +60,7 @@ def starter(name: str, site_id: str, url: str, language: str) -> dict[str, str]:
         '$schema': 'https://websmith.local/schemas/websmith-site.schema.json',
         'version': 1,
         'site': {'id': site_id, 'name': name, 'status': 'active', 'base_url': url},
-        'paths': dict(composition_guide='COMPOSITION_GUIDE.md', contents='contents', templates='templates/html', components='templates/html/components', component_catalog='templates/html/components/catalog.yaml', css='templates/CSS', media='media', output='web'),
+        'paths': dict(composition_guide=installed_path(GUIDE_SOURCES['COMPOSITION_GUIDE.md']), contents='contents', templates='templates/html', components='templates/html/components', component_catalog='templates/html/components/catalog.yaml', css='templates/CSS', media='media', output='web'),
         'content': {'canonical_language': language, 'languages': {language: {'html_lang': language, 'source': f'contents/{language}', 'output': f'web/{language}'}}, 'page_directories': ['pages']},
         'frontmatter': {'required': ['slug', 'status'], 'canonical_page_required': ['id', 'template']},
         'routing': {'output_overrides': {'home': 'index.html'}},
@@ -73,7 +73,7 @@ def starter(name: str, site_id: str, url: str, language: str) -> dict[str, str]:
     metadata = dict(id='home', slug='home', status='draft', template='page.html', title=name)
     page_body = ('## Example page\n\nReplace this text with your site content.\n' if language == 'en' else '## Pagina di esempio\n\nSostituisci questo testo con i contenuti del tuo sito.\n')
     return {
-        'websmith.yaml': yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
+        MANIFEST: yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False),
         f'contents/{language}/pages/home.md': '---\n' + yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False) + '---\n\n' + page_body,
         'templates/html/page.html': '''<!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -104,6 +104,7 @@ def starter(name: str, site_id: str, url: str, language: str) -> dict[str, str]:
         'templates/CSS/main.css': 'body { max-width: 60rem; margin: 3rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; line-height: 1.6; }\n',
         'templates/images/logo.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#334155"/></svg>\n',
         'media/.gitkeep': '',
+        'local-skills/.gitkeep': '',
         'web/.gitkeep': '',
 
     }
@@ -161,8 +162,13 @@ def command_init(args) -> int:
             return 2
         print('Websmith è già inizializzato. File e modifiche locali preservati.')
         return 0
-    existing = (root / 'websmith.yaml').exists()
-    if (root / 'websmith.yaml').is_symlink():
+    try:
+        manifest = manifest_path(root)
+    except ValueError as exc:
+        print(str(exc))
+        return 2
+    existing = manifest.exists()
+    if manifest.is_symlink():
         print('Il manifest non può essere un collegamento simbolico durante init.')
         return 2
     if existing:
@@ -173,7 +179,7 @@ def command_init(args) -> int:
     else:
         entries = [p for p in root.iterdir() if p.name not in {'.git', '.DS_Store'}]
         if entries:
-            print('Cartella non vuota senza websmith.yaml: nessuna migrazione automatica. Usa una cartella vuota.')
+            print('Cartella non vuota senza manifest Websmith: nessuna migrazione automatica. Usa una cartella vuota.')
             return 2
     interactive = not args.yes and sys.stdin.isatty()
     if not args.yes and not interactive:
@@ -209,10 +215,16 @@ def command_init(args) -> int:
                 _, errors = validate_site_manifest(str(stage))
                 if errors:
                     raise ValueError('Configurazione iniziale non valida:\n' + '\n'.join(errors))
-        files['.websmith/project.json'] = json.dumps({'format_version': 1, 'websmith_version': __version__, 'agent': agent, 'instructions_revision': revision}, indent=2) + '\n'
+        files['.websmith/project.json'] = json.dumps({
+            'format_version': 1, 'websmith_version': __version__, 'agent': agent,
+            'instructions_revision': revision,
+            'layout_version': 2 if not existing or manifest.relative_to(root).as_posix() == MANIFEST else 1,
+            'instruction_overrides': 'local-skills',
+        }, indent=2) + '\n'
         inventory = {name: hashlib.sha256(text.encode('utf-8')).hexdigest() for name, text in files.items()}
         files['.websmith/installed-files.json'] = json.dumps(inventory, indent=2) + '\n'
         install_files(root, files)
+        hide_entry_points(root)
     except (ValueError, OSError, zipfile.BadZipFile, EOFError, KeyboardInterrupt) as exc:
         print(f'Inizializzazione interrotta: {exc}')
         return 2

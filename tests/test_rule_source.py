@@ -69,7 +69,7 @@ class RuleSourceTests(unittest.TestCase):
                 self.assertEqual(before, {p: p.read_bytes() for p in root.rglob('*') if p.is_file()})
                 args.dry_run = False
                 self.assertEqual(command_update(args), 0)
-            self.assertEqual((root / 'EDITORIAL_RULES.md').read_text(), resources['skills/editor/references/EDITORIAL_RULES.md'])
-            self.assertEqual((root / 'skills/editor/references/EDITORIAL_RULES.md').read_bytes(), (root / 'EDITORIAL_RULES.md').read_bytes())
-            self.assertEqual((root / 'TONE_OF_VOICE.local.md').read_text(), 'Keep my voice\n')
+            self.assertEqual((root / '.websmith/skills/editor/references/EDITORIAL_RULES.md').read_text(), resources['skills/editor/references/EDITORIAL_RULES.md'])
+            self.assertFalse((root / 'EDITORIAL_RULES.md').exists())
+            self.assertEqual((root / 'local-skills/TONE_OF_VOICE.local.md').read_text(), 'Keep my voice\n')
             self.assertEqual(json.loads((root / '.websmith/project.json').read_text())['instructions_revision'], 'c' * 40)

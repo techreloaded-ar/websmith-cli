@@ -66,7 +66,7 @@ websmith collaboration register
 Gli indirizzi e le email degli esempi vanno sostituiti. La versione Git condivisa
 predefinita è `main`; `configure --branch` permette di cambiarla per tutti i siti.
 `connect` usa il repository e l’identità già configurati, senza chiedere un altro URL.
-Il dominio da cui riconoscere il sito è quello del manifest `websmith.yaml`.
+Il dominio da cui riconoscere il sito è quello del manifest `.websmith/websmith.yaml` (oppure `websmith.yaml` nei siti precedenti).
 
 ## Primo accesso di Marta
 
@@ -107,7 +107,7 @@ compatibili degli altri. Le anteprime non cambiano i sorgenti e non inviano dati
 aggiornano la cache Git interna. Prima di applicare o inviare vengono controllati
 manifest e pagine della versione combinata. L'anteprima HTML si genera con composer.
 
-La condivisione include le regole specifiche del sito nei file `.local.md`.
+La condivisione include le regole specifiche del sito nei file `.local.md` della cartella `local-skills/`.
 Output generato, dati personali dell'installazione e bozze email non importate
 nei sorgenti rimangono locali. Il Git interno non modifica lo staging o il ramo
 di un eventuale repository Git già usato nella cartella del sito.

@@ -42,7 +42,7 @@ class SkillTests(unittest.TestCase):
                 root = Path(folder)
                 self.ok(self.cli(root, 'init', '--yes', '--agent', agent, '--offline'))
                 for name in SKILL_NAMES:
-                    canonical = root / f'skills/{name}/SKILL.md'
+                    canonical = root / f'.websmith/skills/{name}/SKILL.md'
                     self.assertEqual(canonical.read_text(encoding='utf-8'), resources[f'skills/{name}/SKILL.md'])
                     metadata = yaml.safe_load(canonical.read_text(encoding='utf-8').split('---', 2)[1])
                     self.assertEqual(set(metadata), {'name', 'description'})
@@ -57,7 +57,8 @@ class SkillTests(unittest.TestCase):
                         for link in re.findall(r'\]\(([^)]+)\)', document.read_text(encoding='utf-8')):
                             self.assertTrue((document.parent / link).is_file(), f'{document}: {link}')
                 for name, source in GUIDE_SOURCES.items():
-                    self.assertEqual((root / name).read_bytes(), (root / source).read_bytes())
+                    self.assertEqual((root / ('.websmith/' + source)).read_bytes(), (ROOT / source).read_bytes())
+                    self.assertFalse((root / name).exists())
                     self.assertFalse((root / name.replace('.md', '.local.md')).exists())
                 if directory:
                     self.assertTrue((root / f'{directory}/skills/websmith-site/SKILL.md').is_file())
@@ -70,19 +71,24 @@ class SkillTests(unittest.TestCase):
             root = Path(folder)
             self.ok(self.cli(root, 'init', '--yes', '--agent', 'codex', '--offline'))
             # Reproduce the previous install layout, including known original hashes.
-            shutil.rmtree(root / 'skills')
+            shutil.rmtree(root / '.websmith/skills')
+            (root / 'COMPOSITION_GUIDE.md').write_bytes((ROOT / 'src/websmith/resources/rules/COMPOSITION_GUIDE.md').read_bytes())
+            manifest = root / '.websmith/websmith.yaml'
+            data = yaml.safe_load(manifest.read_text())
+            data['paths']['composition_guide'] = 'COMPOSITION_GUIDE.md'
+            manifest.write_text(yaml.safe_dump(data))
             for name in SKILL_NAMES:
                 shutil.rmtree(root / f'.agents/skills/{name}')
             (root / 'AGENTS.md').write_bytes((ROOT / 'src/websmith/resources/rules/AGENTS.md').read_bytes())
             inventory_path = root / '.websmith/installed-files.json'
             inventory = json.loads(inventory_path.read_text(encoding='utf-8'))
             inventory = {name: digest for name, digest in inventory.items()
-                         if not name.startswith('skills/') and not any(
+                         if not name.startswith('.websmith/skills/') and not any(
                              name.startswith(f'.agents/skills/{skill}/') for skill in SKILL_NAMES)}
             inventory['AGENTS.md'] = hashlib.sha256((root / 'AGENTS.md').read_bytes()).hexdigest()
             inventory_path.write_text(json.dumps(inventory), encoding='utf-8')
             for name in GUIDE_SOURCES:
-                (root / name.replace('.md', '.local.md')).write_text(f'Preferenze locali: {name}\n', encoding='utf-8')
+                (root / name.replace('.md', '.local.md')).write_text(f'Preferenze locali: {name[:-3]}\n', encoding='utf-8')
             self.ok(self.cli(root, 'render-page', 'home'))
             before = self.snapshot(root)
             self.ok(self.cli(root, 'update', '--offline', '--dry-run'))
@@ -90,11 +96,12 @@ class SkillTests(unittest.TestCase):
             self.ok(self.cli(root, 'update', '--offline'))
             after = self.snapshot(root)
             for name, content in before.items():
-                if (name.startswith(('contents/', 'templates/', 'web/'))
-                        or name == 'websmith.yaml' or name.endswith('.local.md')):
+                if name.startswith(('contents/', 'templates/', 'web/')):
                     self.assertEqual(after[name], content, name)
             for name in SKILL_FILES:
-                self.assertEqual(after[name], (ROOT / name).read_bytes())
+                self.assertEqual(after['.websmith/' + name], (ROOT / name).read_bytes())
+            for name in GUIDE_SOURCES:
+                self.assertEqual((root / 'local-skills' / name.replace('.md', '.local.md')).read_text(), f'Preferenze locali: {name[:-3]}\n')
             self.assertEqual(json.loads((root / '.websmith/project.json').read_text(encoding='utf-8'))['pending_instruction_updates'], [])
             self.ok(self.cli(root, 'update', '--offline'))
             self.assertEqual(after, self.snapshot(root))
@@ -103,17 +110,17 @@ class SkillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             self.ok(self.cli(root, 'init', '--yes', '--agent', 'claude', '--offline'))
-            skill = root / 'skills/editor/SKILL.md'
-            reference = root / GUIDE_SOURCES['EDITORIAL_RULES.md']
+            skill = root / '.websmith/skills/editor/SKILL.md'
+            reference = root / ('.websmith/' + GUIDE_SOURCES['EDITORIAL_RULES.md'])
             skill.write_text('Procedura personalizzata da conservare\n', encoding='utf-8')
             reference.write_text('Vecchie regole di base\n', encoding='utf-8')
             self.ok(self.cli(root, 'update', '--offline'))
             self.assertEqual(skill.read_text(encoding='utf-8'), 'Procedura personalizzata da conservare\n')
-            proposals = list((root / '.websmith/update-proposals').glob('*/skills/editor/SKILL.md'))
+            proposals = list((root / '.websmith/update-proposals').glob('*/.websmith/skills/editor/SKILL.md'))
             self.assertEqual(len(proposals), 1)
             self.assertEqual(proposals[0].read_bytes(), (ROOT / 'skills/editor/SKILL.md').read_bytes())
             self.assertEqual(reference.read_bytes(), (ROOT / GUIDE_SOURCES['EDITORIAL_RULES.md']).read_bytes())
-            backups = list((root / '.websmith/update-backups').glob('*/*/skills/editor/references/EDITORIAL_RULES.md'))
+            backups = list((root / '.websmith/update-backups').glob('*/*/.websmith/skills/editor/references/EDITORIAL_RULES.md'))
             self.assertEqual([p.read_text(encoding='utf-8') for p in backups], ['Vecchie regole di base\n'])
 
     def test_legacy_download_paths_remain_complete_and_generated(self):
@@ -169,8 +176,8 @@ class SkillTests(unittest.TestCase):
             self.ok(self.cli(root, 'init', '--yes', '--agent', 'codex', '--offline'))
             outside = Path(folder) / 'outside'
             outside.mkdir()
-            shutil.rmtree(root / 'skills/editor')
-            (root / 'skills/editor').symlink_to(outside, target_is_directory=True)
+            shutil.rmtree(root / '.websmith/skills/editor')
+            (root / '.websmith/skills/editor').symlink_to(outside, target_is_directory=True)
             before = self.snapshot(root)
             result = self.cli(root, 'update', '--offline')
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)

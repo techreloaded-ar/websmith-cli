@@ -63,7 +63,8 @@ In chat, una richiesta HELP serve a spiegare i comandi, non a eseguirli.
 
 ## Selezionare il sito
 
-Il percorso ordinario parte dalla cartella del sito con `websmith.yaml` o da una
+Il percorso ordinario parte dalla cartella del sito con `.websmith/websmith.yaml`
+(o `websmith.yaml` nel formato precedente) o da una
 sua sottocartella. Non serve collocare il sito nel repository del programma.
 Per sceglierlo da un'altra posizione mettere l'opzione globale prima del comando:
 
@@ -87,17 +88,22 @@ websmith init --yes --name "Il mio sito" --agent codex
 sovrascrive file. Agenti: `codex`, `claude`, `none`. Lingue iniziali: `it`, `en`.
 Le opzioni complete sono in `websmith init --help`.
 
-La nuova distribuzione contiene `skills/editor/`, `skills/composer/`, `skills/tov/`,
-`skills/mail/` e `skills/collaboration/`: ciascuna ha un `SKILL.md` e le proprie regole in `references/`.
-I punti di ingresso in `.agents/skills/` o `.claude/skills/` rimandano alle skill;
-`AGENTS.md` coordina i flussi. Le guide omonime nella radice del sito sono copie
-di compatibilità. I file `.local.md` restano nella radice.
+Nei siti le skill sono in `.websmith/skills/`, le istruzioni complete in
+`.websmith/AGENTS.md` e il manifest in `.websmith/websmith.yaml`. I percorsi del
+manifest restano relativi alla radice del sito. I punti di ingresso sotto
+`.agents/skills/` o `.claude/skills/` rimandano alle skill; nella radice restano
+brevi file `AGENTS.md` e, per Claude, `CLAUDE.md`, nascosti nel Finder su macOS.
+Le personalizzazioni editoriali sono in `local-skills/`.
 Questa struttura richiede un programma che la supporti; gli eseguibili precedenti
 continuano a installare le guide dai vecchi percorsi. Websmith non installa o avvia
 l'agente, non collega un abbonamento AI e non pubblica il sito.
 
-Le guide esistenti sono preservate. Un sito già inizializzato non viene migrato
-automaticamente: il vecchio `.websmith/rules.md` può restare presente,
+Durante `init` i file esistenti sono preservati. Da `0.1.0a12`, `update` migra
+manifest, skill, script e file locali nelle nuove cartelle. Le vecchie guide sono
+archiviate in `.websmith/update-backups/`; destinazioni con contenuti diversi
+interrompono la migrazione. `--dry-run` mostra gli spostamenti senza scrivere.
+Gli script conservano codice e permessi: verificare eventuali percorsi interni.
+Il vecchio `.websmith/rules.md` può restare presente,
 ma nei nuovi siti non viene creato.
 
 ## Collaborazione sul sito
@@ -185,11 +191,13 @@ state modificate direttamente. Le basi sostituite sono conservate per recupero
 in `.websmith/update-backups/VERSIONE/IMPRONTA/`; quelle copie non sono regole attive.
 
 Le personalizzazioni vanno esclusivamente nei file facoltativi corrispondenti:
-`COMPOSITION_GUIDE.local.md`, `TONE_OF_VOICE.local.md`, `EDITORIAL_RULES.local.md`.
+`local-skills/COMPOSITION_GUIDE.local.md`, `local-skills/TONE_OF_VOICE.local.md`, `local-skills/EDITORIAL_RULES.local.md`.
 L'agente legge prima la base e poi il file locale: il locale integra la base e
 prevale sui punti che modifica. Quando l'utente chiede una modifica alle regole,
 l'agente scrive solo nel file locale. `init` non crea file locali vuoti;
-la loro assenza è normale. `update` non li crea, modifica o elimina.
+la loro assenza è normale. `update` li sposta dalla radice in `local-skills/`
+conservandone il contenuto e aggiornando i riferimenti ai percorsi spostati.
+Gli originali con riferimenti modificati restano nelle copie di recupero.
 
 Per gli altri punti di ingresso (`AGENTS.md`, skill, `CLAUDE.md`) resta il confronto
 con le impronte: i file personalizzati o privi di una base nota sono conservati,
@@ -197,7 +205,8 @@ con proposte in `.websmith/update-proposals/VERSIONE/`. Se viene proposta una nu
 versione di `AGENTS.md`, integrarne i riferimenti alle coppie base/locale perché
 l'agente applichi il nuovo modello. Le proposte modificate non sono sovrascritte.
 
-Il comando conserva contenuti, manifest, template, CSS e HTML. Mantiene anche
+Il comando conserva contenuti, template, CSS e HTML. Il manifest viene spostato
+in `.websmith/websmith.yaml`, aggiornando i soli percorsi interessati. Mantiene anche
 il precedente `.websmith/rules.md`, segnalando che occorre
 verificare rimandi e conflitti. I metadati distinguono la versione usata per init
 da quella delle istruzioni proposte e registrano i file ancora da integrare.

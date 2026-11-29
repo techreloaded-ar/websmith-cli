@@ -2,16 +2,16 @@
 
 ## Scegliere la capacità
 
-Identificare la radice del sito e leggere il suo `websmith.yaml`. Usare le skill
-in `skills/`, leggendo il relativo `SKILL.md` prima di svolgere il lavoro:
+Identificare la radice del sito e leggere il suo `.websmith/websmith.yaml`. Usare le skill
+in `.websmith/skills/`, leggendo il relativo `SKILL.md` prima di svolgere il lavoro:
 
 | Richiesta | Skill |
 | --- | --- |
-| Revisionare un testo esistente | `skills/editor/SKILL.md` |
-| Modificare pagine, template, componenti, CSS, asset; validare e generare HTML | `skills/composer/SKILL.md` |
-| Definire o modificare voce, pubblico e lessico; applicare il profilo | `skills/tov/SKILL.md` |
-| «C'è posta per me?», controllo messaggi e allegati | `skills/mail/SKILL.md` |
-| Siti del team, copie locali, aggiornamenti dei colleghi e condivisione del lavoro | `skills/collaboration/SKILL.md` |
+| Revisionare un testo esistente | `.websmith/skills/editor/SKILL.md` |
+| Modificare pagine, template, componenti, CSS, asset; validare e generare HTML | `.websmith/skills/composer/SKILL.md` |
+| Definire o modificare voce, pubblico e lessico; applicare il profilo | `.websmith/skills/tov/SKILL.md` |
+| «C'è posta per me?», controllo messaggi e allegati | `.websmith/skills/mail/SKILL.md` |
+| Siti del team, copie locali, aggiornamenti dei colleghi e condivisione del lavoro | `.websmith/skills/collaboration/SKILL.md` |
 
 Combinare le skill necessarie: una revisione con aggiornamento della pagina usa
 editor, tov e composer. Le traduzioni seguono per ora composer. Per scrivere nuovi
@@ -22,13 +22,13 @@ proposte da confermare come preferenze approvate.
 ## Regole e personalizzazioni
 
 Le regole autorevoli appartengono alle skill. Leggere prima la base e poi
-l'eventuale personalizzazione nella **radice del sito**:
+l'eventuale personalizzazione nella cartella **`local-skills/` del sito**:
 
 | Base della skill | Personalizzazione del sito |
 | --- | --- |
-| `skills/editor/references/EDITORIAL_RULES.md` | `EDITORIAL_RULES.local.md` |
-| `skills/composer/references/COMPOSITION_GUIDE.md` | `COMPOSITION_GUIDE.local.md` |
-| `skills/tov/references/TONE_OF_VOICE.md` | `TONE_OF_VOICE.local.md` |
+| `.websmith/skills/editor/references/EDITORIAL_RULES.md` | `local-skills/EDITORIAL_RULES.local.md` |
+| `.websmith/skills/composer/references/COMPOSITION_GUIDE.md` | `local-skills/COMPOSITION_GUIDE.local.md` |
+| `.websmith/skills/tov/references/TONE_OF_VOICE.md` | `local-skills/TONE_OF_VOICE.local.md` |
 
 I file `.local.md` integrano le basi e prevalgono sui punti modificati. Se assenti,
 usare la base senza segnalare errori o creare file vuoti. Quando l'utente modifica
@@ -39,9 +39,14 @@ Se il manifest indica una diversa guida di composizione, consultarla insieme
 alla sua variante `.local.md`, se presente, e conservarvi le scelte del sito.
 Non migrare implicitamente sorgenti o configurazioni di siti esistenti.
 
-Le guide omonime nella radice sono copie di compatibilità gestite da Websmith;
-non mantenerle manualmente. Nelle installazioni precedenti senza `skills/`,
-leggere queste guide prima delle rispettive varianti `.local.md`.
+Nelle installazioni precedenti la configurazione è in `websmith.yaml`, le skill
+sono in `skills/` e le personalizzazioni nella radice. Usare quei percorsi solo
+finché `websmith update` non completa la migrazione. I percorsi del manifest
+restano relativi alla radice del sito, anche quando il manifest è in `.websmith/`.
+Se mancano anche le skill, leggere le guide omonime nella radice e poi i file
+`.local.md` presenti nella radice: è il formato precedente alle skill.
+Le guide distribuite non vanno modificate manualmente. Per guide di composizione
+specifiche, la variante locale è `local-skills/<nome-guida>.local.md`.
 
 ## Installazione, aggiornamento e aiuto
 

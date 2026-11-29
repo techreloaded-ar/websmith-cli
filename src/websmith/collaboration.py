@@ -19,6 +19,7 @@ import uuid
 import yaml
 
 from .update import checked_path, write_plan
+from .layout import MANIFEST, LEGACY_MANIFEST, find_site, has_manifest, manifest_path, hide_entry_points
 
 STATE = '.websmith/collaboration/state.json'
 REPO = '.websmith/collaboration/repository.git'
@@ -106,7 +107,10 @@ def relative_name(value):
 
 def private_path(name):
     parts = PurePosixPath(name).parts
-    return (any(part.lower() in {'.git', '.websmith', '.venv', '.aws', '.ssh', '.codex', '__pycache__', 'node_modules'} for part in parts)
+    technical_allowed = (name == MANIFEST or name.startswith(('.websmith/skills/', '.websmith/scripts/')))
+    return ((any(part.lower() == '.websmith' for part in parts) and
+             (not technical_allowed or any(part.lower() == '.websmith' for part in parts[1:])))
+            or any(part.lower() in {'.git', '.venv', '.aws', '.ssh', '.codex', '__pycache__', 'node_modules'} for part in parts)
             or any(part.lower().startswith('.env') or 'recovery_codes' in part.lower() for part in parts)
             or Path(name).suffix.lower() in {'.pem', '.key', '.p12', '.pfx'})
 
@@ -226,7 +230,7 @@ class Selection:
 
 
 def selection(manifests):
-    directories, files, outputs = set(), {'websmith.yaml', 'AGENTS.md', 'CLAUDE.md'}, set()
+    directories, files, outputs = {'local-skills', '.websmith/scripts'}, {MANIFEST, LEGACY_MANIFEST, 'AGENTS.md', 'CLAUDE.md'}, set()
     for name in ROOT_RULES:
         files.update((name, name.replace('.md', '.local.md')))
     for raw in manifests:
@@ -246,11 +250,12 @@ def selection(manifests):
                          data['brand']['logo'], *data['styles']['publish']):
                 files.add(relative_name(name))
             guide = relative_name(paths['composition_guide'])
-            files.add(str(PurePosixPath(guide).with_suffix('.local.md')))
+            files.add(str(PurePosixPath(guide).with_suffix('.local.md')) if not guide.startswith('.websmith/')
+                      else 'local-skills/' + PurePosixPath(guide).with_suffix('.local.md').name)
         except (KeyError, TypeError, ValueError):
             raise CollaborationError('Il manifest non dichiara tutti i percorsi necessari alla condivisione.') from None
     for name in directories | files | outputs:
-        if private_path(name):
+        if private_path(name) and name != '.websmith/scripts':
             raise CollaborationError('Il manifest include un percorso riservato; correggerlo prima di condividere.')
     return Selection(directories, files, outputs)
 
@@ -377,8 +382,8 @@ def site_root(args):
     if args.site_root:
         root = args.site_root.resolve()
     else:
-        root = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / 'websmith.yaml').is_file()), None)
-    if root is None or not (root / 'websmith.yaml').is_file():
+        root = find_site(Path.cwd())
+    if root is None or not has_manifest(root):
         raise CollaborationError('Aprire la cartella del sito oppure indicarla con --site-root prima del comando.')
     return root
 
@@ -423,15 +428,17 @@ def plan(root, state, use_resolutions=True):
     base = state['base']
     if base and (not commit or git('merge-base', '--is-ancestor', base, commit, repo=repo, check=False).returncode):
         raise CollaborationError('La cronologia condivisa è cambiata. Il lavoro locale è conservato: verificare il repository prima di ricollegare il sito.')
-    local_manifest = checked_path(root, 'websmith.yaml').read_bytes()
+    local_manifest = checked_path(root, manifest_path(root).relative_to(root).as_posix()).read_bytes()
     prefix = site_directory(state['site_id'], state['path'])
-    manifest_path = prefix + '/websmith.yaml'
-    if has_blob(repo, base, manifest_path) and not has_blob(repo, commit, manifest_path):
+    old_manifest = repository_manifest(repo, base, prefix)
+    new_manifest = repository_manifest(repo, commit, prefix)
+    if old_manifest and not new_manifest:
         raise CollaborationError('Il sito è stato rimosso dalla versione condivisa. La copia locale è conservata: verificare con il responsabile prima di procedere.')
     manifests = [local_manifest]
     for version in (base, commit):
-        if has_blob(repo, version, manifest_path):
-            manifests.append(blob(repo, version, manifest_path, 1_000_000))
+        name = repository_manifest(repo, version, prefix)
+        if name:
+            manifests.append(blob(repo, version, name, 1_000_000))
     for raw in manifests:
         data = yaml.safe_load(raw)
         if not isinstance(data, dict) or not isinstance(data.get('site'), dict) or data['site'].get('id') != state['site_id']:
@@ -442,6 +449,14 @@ def plan(root, state, use_resolutions=True):
     local = local_snapshot(root, choose)
     merged, conflicts = combine(before, local, shared, state.get('resolutions', {}) if use_resolutions else {})
     return commit, before, local, shared, merged, conflicts
+
+
+def repository_manifest(repo, commit, prefix):
+    names = [prefix + '/' + name for name in (MANIFEST, LEGACY_MANIFEST)
+             if has_blob(repo, commit, prefix + '/' + name)]
+    if len(names) > 1:
+        raise CollaborationError('La versione condivisa contiene due manifest. Conservare una sola configurazione.')
+    return names[0] if names else None
 
 
 def report_conflicts(root, base, local, shared, conflicts, save=True):
@@ -590,9 +605,10 @@ def open_site(args):
         if commit is None:
             raise CollaborationError('Il sito non ha ancora una versione condivisa. Chiedere al responsabile di condividere la prima versione.')
         prefix = site_directory(site['id'], site['path'])
-        if not has_blob(repo, commit, prefix + '/websmith.yaml'):
+        manifest = repository_manifest(repo, commit, prefix)
+        if not manifest:
             raise CollaborationError('Il sito non ha ancora una versione condivisa nella sua cartella. Chiedere al responsabile di condividere la prima versione.')
-        raw = blob(repo, commit, prefix + '/websmith.yaml', 1_000_000)
+        raw = blob(repo, commit, manifest, 1_000_000)
         files = remote_snapshot(repo, commit, selection([raw]), prefix)
         validate_snapshot(files, site['id'])
         write_plan(root, files)
@@ -602,6 +618,7 @@ def open_site(args):
         if command_init(SimpleNamespace(site_root=root, yes=True, agent=args.agent,
                                        offline=args.offline)) != 0:
             raise CollaborationError('Preparazione delle istruzioni non riuscita. La destinazione non è stata creata.')
+        hide_entry_points(root)
         author = settings(args)['identity']
         state = dict(version=1, site_id=site['id'], remote=site['remote'], branch=site['branch'],
                      path=prefix, base=commit, resolutions={}, identity=identity(SimpleNamespace(**author)))
@@ -641,7 +658,7 @@ def register(args):
             sites = catalog_entries(repo, commit)
             item = dict(id=state['site_id'], name=data['site']['name'], url=data['site']['base_url'],
                         path=site_directory(state['site_id'], state['path']))
-            if not has_blob(repo, commit, item['path'] + '/websmith.yaml'):
+            if not repository_manifest(repo, commit, item['path']):
                 raise CollaborationError('Condividere la prima versione del sito prima di aggiungerlo al catalogo.')
             previous = next((site for site in sites if site['id'] == item['id']), None)
             if previous:

@@ -1,6 +1,6 @@
 # Tone of voice del sito
 
-> Base gestita da Websmith. Dopo questo file leggere `TONE_OF_VOICE.local.md`, se presente: le indicazioni locali integrano e prevalgono sui punti corrispondenti. L'assenza del file locale è normale. Per personalizzare le regole del sito, l'agente scrive solo nel file `.local.md`, senza modificare questa base.
+> Base gestita da Websmith. Dopo questo file leggere `local-skills/TONE_OF_VOICE.local.md`, se presente: le indicazioni locali integrano e prevalgono sui punti corrispondenti. L'assenza del file locale è normale. Per personalizzare le regole del sito, l'agente scrive solo nel file `.local.md`, senza modificare questa base.
 
 Per la fedeltà al testo e i limiti della revisione si applica `EDITORIAL_RULES.md`.
 

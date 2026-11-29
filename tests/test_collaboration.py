@@ -34,7 +34,7 @@ class CollaborationTests(unittest.TestCase):
         source = self.giovanni / self.page
         source.write_text(source.read_text(encoding='utf-8').split('## Pagina di esempio')[0] +
                           '## Un sito condiviso\n\n' + '\n'.join(f'Riga {i}.' for i in range(30)) + '\n', encoding='utf-8')
-        (self.giovanni / 'TONE_OF_VOICE.local.md').write_text('Voce comune del gruppo.\n', encoding='utf-8')
+        (self.giovanni / 'local-skills/TONE_OF_VOICE.local.md').write_text('Voce comune del gruppo.\n', encoding='utf-8')
         (self.giovanni / 'media/shared.bin').write_bytes(b'original\x00image')
         for config, name in [(self.config_g, 'Giovanni'), (self.config_m, 'Marta')]:
             self.ok('configure', config=config, catalog=str(self.catalog), name=name, email=name.lower() + '@example.test')
@@ -86,7 +86,7 @@ class CollaborationTests(unittest.TestCase):
         output = self.ok_cli(self.root, 'collaboration', '--config', self.config_m, 'list')
         self.assertIn('miosito', output)
         self.assertIn('miosito.it', output)
-        self.assertEqual((self.marta / 'TONE_OF_VOICE.local.md').read_text(encoding='utf-8'), 'Voce comune del gruppo.\n')
+        self.assertEqual((self.marta / 'local-skills/TONE_OF_VOICE.local.md').read_text(encoding='utf-8'), 'Voce comune del gruppo.\n')
         self.assertTrue((self.marta / '.agents/skills/collaboration/SKILL.md').is_file())
         before = self.head()
         self.ok('share', self.marta)
@@ -96,6 +96,30 @@ class CollaborationTests(unittest.TestCase):
         result, _ = self.invoke('open', config=self.config_m, destination=self.marta)
         self.assertEqual(result, 2)
         self.assertEqual(before, self.working_files(self.marta))
+
+    def test_legacy_layout_migration_is_shared_and_received(self):
+        from test_layout import legacy_layout
+        legacy_layout(self.giovanni)
+        self.ok('share', self.giovanni)
+        self.ok('sync', self.marta)
+        self.assertTrue((self.marta / 'websmith.yaml').is_file())
+        self.assertFalse((self.marta / '.websmith/websmith.yaml').exists())
+        self.ok_cli(self.giovanni, 'update', '--offline')
+        self.ok('share', self.giovanni)
+        self.ok('sync', self.marta)
+        self.assertFalse((self.marta / 'websmith.yaml').exists())
+        self.assertTrue((self.marta / '.websmith/websmith.yaml').is_file())
+        self.assertEqual((self.marta / 'local-skills/TONE_OF_VOICE.local.md').read_text(), 'Voce comune del gruppo.\n')
+        self.ok_cli(self.marta, 'validate-site')
+
+    def test_hidden_runtime_state_is_never_shared(self):
+        selected = c.selection([(self.giovanni / '.websmith/websmith.yaml').read_bytes()])
+        for path in ('.websmith/inbox.json', '.websmith/project.json', '.websmith/installed-files.json',
+                     '.websmith/collaboration/state.json', '.websmith/scripts/.env',
+                     '.websmith/scripts/.git/config', '.WEBSMITH/inbox.json'):
+            self.assertFalse(selected.includes(path), path)
+        self.assertTrue(selected.includes('.websmith/websmith.yaml'))
+        self.assertTrue(selected.includes('local-skills/TONE_OF_VOICE.local.md'))
 
     def test_two_authors_automatic_text_merge_and_dry_run(self):
         self.edit(self.giovanni, 'Riga 2.', 'Giovanni aggiorna l’apertura.')
@@ -170,7 +194,9 @@ class CollaborationTests(unittest.TestCase):
         self.assertIn('media/new.webp', tracked)
         self.assertNotIn('.env', tracked)
         self.assertNotIn('.key', tracked)
-        self.assertNotIn('.websmith/', tracked)
+        for name in ('.websmith/inbox.json', '.websmith/project.json', '.websmith/installed-files.json',
+                     '.websmith/collaboration/', '.websmith/update-backups/'):
+            self.assertNotIn(name, tracked)
         self.assertNotIn('web/index.html', tracked)
         self.ok('sync', self.marta)
         self.assertEqual((self.marta / 'media/new.webp').read_bytes(), b'new image')

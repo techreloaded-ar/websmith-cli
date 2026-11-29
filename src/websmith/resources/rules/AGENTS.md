@@ -39,9 +39,14 @@ Se il manifest indica una diversa guida di composizione, consultarla insieme
 alla sua variante `.local.md`, se presente, e conservarvi le scelte del sito.
 Non migrare implicitamente sorgenti o configurazioni di siti esistenti.
 
-Le guide omonime nella radice sono copie di compatibilità gestite da Websmith;
-non mantenerle manualmente. Nelle installazioni precedenti senza `skills/`,
-leggere queste guide prima delle rispettive varianti `.local.md`.
+Nelle installazioni precedenti la configurazione è in `websmith.yaml`, le skill
+sono in `skills/` e le personalizzazioni nella radice. Usare quei percorsi solo
+finché `websmith update` non completa la migrazione. I percorsi del manifest
+restano relativi alla radice del sito, anche quando il manifest è in `.websmith/`.
+Se mancano anche le skill, leggere le guide omonime nella radice e poi i file
+`.local.md` presenti nella radice: è il formato precedente alle skill.
+Le guide distribuite non vanno modificate manualmente. Per guide di composizione
+specifiche, la variante locale è `<nome-guida>.local.md`.
 
 ## Installazione, aggiornamento e aiuto
 

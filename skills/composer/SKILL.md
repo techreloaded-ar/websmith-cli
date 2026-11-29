@@ -5,9 +5,9 @@ description: Compone e modifica siti Websmith intervenendo su Markdown, front ma
 
 # Composizione del sito
 
-1. Individuare la radice del sito. Leggere `AGENTS.md`, `websmith.yaml` e
+1. Individuare la radice del sito. Leggere `AGENTS.md`, `.websmith/websmith.yaml` (oppure `websmith.yaml` nei siti precedenti) e
    [la guida di composizione](references/COMPOSITION_GUIDE.md), poi
-   `COMPOSITION_GUIDE.local.md` nella radice del sito, se presente.
+   `local-skills/COMPOSITION_GUIDE.local.md` se presente nel sito.
 2. Se il manifest dichiara un'altra guida, consultarla con la sua eventuale
    variante `.local.md`. Individuare sorgenti, lingue e catalogo dei componenti.
 3. Modificare i sorgenti autorevoli secondo la responsabilità dei file descritta

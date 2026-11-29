@@ -41,7 +41,10 @@ except ImportError:  # pragma: no cover - reported at runtime by site validation
     FormatChecker = None
 
 
+from .layout import find_site, manifest_path as site_manifest_path, has_manifest
+
 RESOURCE_ROOT = Path(__file__).resolve().parent / "resources"
+
 REPO_ROOT = Path.cwd().resolve()
 WEBSITES_ROOT = REPO_ROOT / "websites"
 EXPLICIT_SITE_ROOT: Path | None = None
@@ -59,12 +62,11 @@ def resolve_site_root(selector: str | None) -> Path:
         return legacy
     if EXPLICIT_SITE_ROOT is not None:
         return EXPLICIT_SITE_ROOT
-    for candidate in (Path.cwd().resolve(), *Path.cwd().resolve().parents):
-        if (candidate / "websmith.yaml").is_file():
-            return candidate
+    candidate = find_site(Path.cwd())
+    if candidate is not None:
+        return candidate
     raise SystemExit("No site found: run inside a site or use --site-root DIRECTORY")
 
-SITE_MANIFEST_NAME = "websmith.yaml"
 SITE_SCHEMA_PATH = RESOURCE_ROOT / "schemas" / "websmith-site.schema.json"
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 COMPONENT_MARKER_RE = re.compile(r"^<!--\s*component:\s*(.*?)\s*-->$")
@@ -459,7 +461,10 @@ def require_manifest_path(
 
 def validate_site_manifest(site_name: str) -> tuple[dict[str, object] | None, list[str]]:
     site_root = resolve_site_root(site_name)
-    manifest_path = site_root / SITE_MANIFEST_NAME
+    try:
+        manifest_file = site_manifest_path(site_root)
+    except ValueError as exc:
+        return None, [str(exc)]
     errors: list[str] = []
 
     if yaml is None:
@@ -468,17 +473,17 @@ def validate_site_manifest(site_name: str) -> tuple[dict[str, object] | None, li
         return None, ["jsonschema is required for site manifest validation"]
     if not site_root.is_dir():
         return None, [f"Site not found: {relative(site_root)}"]
-    if not manifest_path.is_file():
-        return None, [f"Manifest not found: {relative(manifest_path)}"]
+    if not manifest_file.is_file():
+        return None, [f"Manifest not found: {relative(manifest_file)}"]
     if not SITE_SCHEMA_PATH.is_file():
         return None, [f"Shared schema not found: {relative(SITE_SCHEMA_PATH)}"]
 
     try:
-        data = yaml.safe_load(read_text(manifest_path))
+        data = yaml.safe_load(read_text(manifest_file))
     except yaml.YAMLError as exc:
-        return None, [f"{relative(manifest_path)}: invalid YAML: {exc}"]
+        return None, [f"{relative(manifest_file)}: invalid YAML: {exc}"]
     if not isinstance(data, dict):
-        return None, [f"{relative(manifest_path)}: manifest must be a mapping/object"]
+        return None, [f"{relative(manifest_file)}: manifest must be a mapping/object"]
 
     try:
         schema = json.loads(read_text(SITE_SCHEMA_PATH))
@@ -494,7 +499,7 @@ def validate_site_manifest(site_name: str) -> tuple[dict[str, object] | None, li
 
     declared_schema = data.get("$schema")
     if declared_schema:
-        resolved_schema = (manifest_path.parent / str(declared_schema)).resolve()
+        resolved_schema = (site_root / str(declared_schema)).resolve()
         if (
             declared_schema not in {
                 "https://websmith.local/schemas/websmith-site.schema.json",
@@ -835,11 +840,14 @@ def validate_site_manifest(site_name: str) -> tuple[dict[str, object] | None, li
 
 
 def command_validate_site(args: argparse.Namespace) -> int:
-    manifest_path = resolve_site_root(args.site) / SITE_MANIFEST_NAME
     data, errors = validate_site_manifest(args.site)
+    try:
+        manifest_label = relative(site_manifest_path(resolve_site_root(args.site)))
+    except ValueError:
+        manifest_label = 'ambiguous'
 
     print(f"Site manifest validation: {args.site}")
-    print(f"Manifest: {relative(manifest_path)}")
+    print(f"Manifest: {manifest_label}")
     print(f"Schema: {relative(SITE_SCHEMA_PATH)}")
     if data is not None:
         languages = data.get("content", {}).get("languages", {})
@@ -861,7 +869,7 @@ def inspect_site(site_name: str) -> SiteInspection:
     if not site_root.exists():
         raise SystemExit(f"Site not found: {relative(site_root)}")
 
-    manifest_path = site_root / SITE_MANIFEST_NAME
+    manifest_path = site_manifest_path(site_root)
     manifest_data: dict[str, object] | None = None
     if manifest_path.is_file():
         manifest_data, manifest_errors = validate_site_manifest(site_name)
@@ -931,7 +939,7 @@ def print_file_sample(title: str, files: list[Path], limit: int = 8) -> None:
 
 def command_inspect(args: argparse.Namespace) -> int:
     inspection = inspect_site(args.site)
-    manifest_path = inspection.root / SITE_MANIFEST_NAME
+    manifest_path = site_manifest_path(inspection.root)
     manifest_errors: list[str] = []
     if manifest_path.exists():
         _manifest, manifest_errors = validate_site_manifest(args.site)
@@ -3953,7 +3961,7 @@ def available_manifest_sites() -> list[str]:
     return [
         site_name
         for site_name in available_sites()
-        if (resolve_site_root(site_name) / SITE_MANIFEST_NAME).is_file()
+        if has_manifest(resolve_site_root(site_name))
     ]
 
 

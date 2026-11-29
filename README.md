@@ -116,7 +116,7 @@ estrarre `websmith.exe` e aggiungere la sua cartella al PATH. Lo script Bash non
 
 ## Utilizzo su un sito esistente
 
-Dalla cartella con `websmith.yaml`, anche dalle sue sottocartelle:
+Dalla cartella con `.websmith/websmith.yaml` (o `websmith.yaml` nel formato precedente), anche dalle sue sottocartelle:
 
 ```bash
 websmith validate-site
@@ -161,16 +161,26 @@ Apri `web/index.html` nel browser. Per cambiare il testo modifica
 Una cartella non vuota senza manifest viene rifiutata: nessuna migrazione implicita.
 Un sito con manifest valido riceve le istruzioni mancanti; istruzioni e guide già
 presenti restano invariate. Le istruzioni sono distribuite da GitHub dalle
-cartelle `skills/` e `agent-config/`: `init` installa le skill in `skills/`
-e i punti di ingresso nella radice del sito. Copie derivate delle tre guide
-restano nella radice per compatibilità con manifest e agenti precedenti.
+cartelle `skills/` e `agent-config/`: `init` installa le skill in `.websmith/skills/`
+e le istruzioni complete in `.websmith/AGENTS.md`. Nella radice resta un breve
+`AGENTS.md` di ingresso; su macOS viene nascosto nel Finder insieme a `CLAUDE.md`.
+La configurazione è in `.websmith/websmith.yaml`, con percorsi relativi alla
+radice del sito; le personalizzazioni sono in `local-skills/`.
 Le regole non sono incorporate nel codice Python.
 La composizione governa rendering, template e componenti; il tone of voice
 raccoglie voce, pubblico e lessico; le regole editoriali governano la revisione.
 Le proposte TechReloaded nei modelli editoriali sono esempi da confermare,
-non preferenze predefinite. Le personalizzazioni si scrivono nei corrispondenti file `.local.md`.
-Nei nuovi siti `.websmith/rules.md` non viene più creato; eventuali file legacy
-restano inalterati. I siti già inizializzati non vengono migrati automaticamente.
+non preferenze predefinite. Le personalizzazioni si scrivono nei corrispondenti file `.local.md` in `local-skills/`.
+Nei nuovi siti `.websmith/rules.md` non viene più creato. `init` preserva i siti
+esistenti; dalla versione `0.1.0a12`, `update` ne migra la struttura. Controllare
+prima `websmith update --dry-run`. Configurazioni duplicate, destinazioni diverse
+o collegamenti simbolici interrompono la migrazione senza sovrascrivere file.
+Gli script del sito passano da `scripts/` a `.websmith/scripts/`, conservando i
+permessi; le vecchie copie delle guide sono archiviate in `.websmith/update-backups/`.
+I riferimenti espliciti nei file di istruzioni e nei `.local.md` seguono gli
+spostamenti. Per script personalizzati verificare anche i percorsi interni:
+Websmith conserva il codice senza riscriverlo. Le cartelle dei contenuti, degli
+asset, dei template e dell’output rimangono nelle posizioni dichiarate dal sito.
 
 I metadati e le impronte dei file installati sono in `.websmith/`.
 Websmith non attiva un agente né si collega a un abbonamento AI. La scelta
@@ -181,8 +191,9 @@ l'accesso con ChatGPT avviene nel client Codex; un'integrazione API di Websmith
 non è necessaria né presente. Il browser ChatGPT non riceve automaticamente
 accesso ai file locali. Websmith funziona anche senza agente.
 
-Le sorgenti delle skill sono in `skills/editor/`, `skills/composer/`, `skills/tov/`,
-`skills/mail/` e `skills/collaboration/`, anche con `--agent none`. I punti di ingresso sono in
+Le skill dei siti sono in `.websmith/skills/editor/`, `.websmith/skills/composer/`,
+`.websmith/skills/tov/`, `.websmith/skills/mail/` e `.websmith/skills/collaboration/`,
+anche con `--agent none`. I punti di ingresso sono in
 `.agents/skills/` per Codex o `.claude/skills/` per Claude: contengono i metadati
 di attivazione e rimandano alle sorgenti, senza duplicarne le procedure.
 Il precedente `websmith-site` resta come ingresso generale di compatibilità.
@@ -246,11 +257,13 @@ state modificate direttamente. Le basi sostituite sono conservate per recupero
 in `.websmith/update-backups/VERSIONE/IMPRONTA/`; quelle copie non sono regole attive.
 
 Le personalizzazioni vanno esclusivamente nei file facoltativi corrispondenti:
-`COMPOSITION_GUIDE.local.md`, `TONE_OF_VOICE.local.md`, `EDITORIAL_RULES.local.md`.
+`local-skills/COMPOSITION_GUIDE.local.md`, `local-skills/TONE_OF_VOICE.local.md`, `local-skills/EDITORIAL_RULES.local.md`.
 L'agente legge prima la base e poi il file locale: il locale integra la base e
 prevale sui punti che modifica. Quando l'utente chiede una modifica alle regole,
 l'agente scrive solo nel file locale. `init` non crea file locali vuoti;
-la loro assenza è normale. `update` non li crea, modifica o elimina.
+la loro assenza è normale. `update` li sposta dalla radice in `local-skills/`
+conservandone il contenuto e aggiornando i riferimenti ai percorsi spostati.
+Gli originali con riferimenti modificati restano nelle copie di recupero.
 
 Per gli altri punti di ingresso (`AGENTS.md`, skill, `CLAUDE.md`) resta il confronto
 con le impronte: i file personalizzati o privi di una base nota sono conservati,
@@ -258,7 +271,8 @@ con proposte in `.websmith/update-proposals/VERSIONE/`. Se viene proposta una nu
 versione di `AGENTS.md`, integrarne i riferimenti alle coppie base/locale perché
 l'agente applichi il nuovo modello. Le proposte modificate non sono sovrascritte.
 
-Il comando conserva contenuti, manifest, template, CSS e HTML. Mantiene anche
+Il comando conserva contenuti, template, CSS e HTML. Il manifest viene spostato
+in `.websmith/websmith.yaml`, aggiornando i soli percorsi interessati. Mantiene anche
 il precedente `.websmith/rules.md`, segnalando che occorre
 verificare rimandi e conflitti. I metadati distinguono la versione usata per init
 da quella delle istruzioni proposte e registrano i file ancora da integrare.

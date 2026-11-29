@@ -64,30 +64,20 @@ These rules belong in the site's composition guide, component catalog, templates
 
 The recommended structure below is rooted in the independent site directory. Actual paths come from its manifest; documentation files describe agent operations and are not all prerequisites enforced by the renderer:
 
-```text
-<site-root>/
-  websmith.yaml
-  AGENTS.md
-  .websmith/                 (initialization metadata, when initialized)
-  COMPOSITION_GUIDE.md
-  TONE_OF_VOICE.md           (site voice, audience, vocabulary)
-  EDITORIAL_RULES.md         (editing rules and editorial formats)
-  contents/
-    <language>/
-      **/*.md
-  templates/
-    html/
-      *.html
-      components/
-        catalog.yaml
-        *.html
-    CSS/
-      *.css
-  media/
-  web/
-```
+| Path relative to site root | Role |
+| --- | --- |
+| `.websmith/websmith.yaml` | Site manifest; all paths remain relative to site root. |
+| `.websmith/AGENTS.md` | Complete agent routing instructions. |
+| `.websmith/skills/` | Managed skills, references, and bundled scripts. |
+| `.websmith/scripts/` | Site-specific helper scripts. |
+| `.websmith/` | Local installation metadata, caches, backups, and proposals. |
+| `AGENTS.md`, `CLAUDE.md` | Thin root entry points; hidden in Finder on macOS. |
+| `.agents/skills/`, `.claude/skills/` | Agent discovery adapters. |
+| `local-skills/*.local.md` | Optional site-specific editorial rules. |
+| `contents/`, `templates/`, `media/`, `web/` | Editorial sources, presentation, assets, generated output. |
 
-Every migrated site has a `websmith.yaml` manifest at its root, validated against the schema bundled at `resources/schemas/websmith-site.schema.json` in the installed package. The manifest makes paths, languages, defaults, routes, brand metadata, and asset policies machine-readable. Run:
+
+New sites have a `.websmith/websmith.yaml` manifest; legacy sites can still use root `websmith.yaml`, validated against the schema bundled at `resources/schemas/websmith-site.schema.json` in the installed package. The manifest makes paths, languages, defaults, routes, brand metadata, and asset policies machine-readable. Run:
 
 ```bash
 websmith --site-root /path/to/site validate-site
@@ -123,7 +113,7 @@ to the working directory; prefer absolute paths.
 
 ## Composition Guide Contract
 
-For agent work, a migrated site should provide `COMPOSITION_GUIDE.md` or the composition guide path declared in its manifest. It should document:
+For agent work, a migrated site should provide the composer reference guide or the composition guide path declared in its manifest. It should document:
 
 - canonical source language and translation workflow;
 - actual source, template, CSS, asset, and output paths;
@@ -140,17 +130,21 @@ It should explain where and how to make a change. It must not duplicate exact vi
 
 Authoritative instructions live in the repository's `skills/` and `agent-config/`.
 Each of `editor`, `composer`, `tov`, `mail`, and `collaboration` owns a `SKILL.md` and its references
-or scripts. Initialization copies the skill bundles into the site's `skills/`
-and installs thin Codex/Claude discovery entries that refer to them. `AGENTS.md`
-routes work between skills. Existing files are preserved. Instruction text is
+or scripts. Initialization copies the skill bundles into the site's `.websmith/skills/`
+and installs thin Codex/Claude discovery entries that refer to them. The root `AGENTS.md`
+points to `.websmith/AGENTS.md`, which routes work between skills. Existing files are preserved. Instruction text is
 not embedded in initialization code.
 
 `resources/rules/` contains generated compatibility projections for older
 executables. Regenerate them with `scripts/sync-legacy-instructions.py`; CI
 checks that they match their sources. Older download paths remain available.
-Root guide copies are derived from skill references to preserve existing
-manifests. Site `.local.md` files remain at the root; no configuration migration
-is performed. This distribution change requires updated program code to install
+Since a12, update migrates root manifests, skills, and scripts into `.websmith/`
+and root `.local.md` overrides into `local-skills/`. Root guide copies are archived
+under `.websmith/update-backups/`. Collisions stop the migration; exact duplicates
+can be deduplicated. Source code and executable permissions of scripts are preserved;
+internal script path assumptions require site-specific verification. Explicit paths
+in manifests and site instructions follow the moves. Dry runs perform no writes,
+and failed writes restore deleted files as well as replaced files. This distribution change requires updated program code to install
 the skill bundles; old executables continue to use compatibility guides.
 
 `COMPOSITION_GUIDE.md` governs rendering, templates, components, source ownership,
@@ -163,9 +157,9 @@ TechReloaded proposals remain explicitly unconfirmed examples.
 Editorial notes must not enter publishable source bodies or bound editorial
 fields. Instruction files do not authorize remote publication. Already
 initialized sites are not migrated by init. Explicit `websmith update` replaces
-`COMPOSITION_GUIDE.md`, `TONE_OF_VOICE.md`, and `EDITORIAL_RULES.md` with downloaded
+the composer, tov, and editor reference guides with downloaded
 bases, saving previous bytes under `.websmith/update-backups/VERSION/HASH/`.
-Optional matching `.local.md` files are never created, modified, or removed by
+Optional matching `.local.md` files live in `local-skills/`. New files are not created by
 update. Agents read each base then its local file; local additions and overrides
 prevail on the corresponding points. Rule edits requested by users must be
 written only to the appropriate local file. No local file is required.
@@ -176,7 +170,8 @@ needed. Such proposals, especially AGENTS.md references, must be integrated
 explicitly. The legacy `.websmith/rules.md` file is preserved.
 Skill procedures, discovery entries, and agent entry points use hash comparisons
 and proposals when modified locally. Managed guide references use the same
-refresh-and-backup policy as root guide copies. No `.local.md` file is changed.
+refresh-and-backup policy. During layout migration, `.local.md` files move to
+`local-skills/`; explicit path references are updated with original bytes backed up.
 `update --dry-run` writes nothing. By default, update checks published GitHub releases (including prereleases).
 The separate `collaboration` commands use Git to share site sources. A single repository, websmith-sites, owns
 the root sites.json catalog and one sites/SITE_ID subtree per site. Catalog entries
@@ -360,7 +355,7 @@ TechReloaded provided the historical reference implementation. Its legacy shortc
 
 A site conforms to the Websmith shared contract when:
 
-- its `websmith.yaml` passes shared schema and resource validation;
+- its manifest passes shared schema and resource validation;
 - its authoritative sources and generated outputs are identifiable;
 - its composition guide exists and is site-specific;
 - its component directives validate against its own catalog;

@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from websmith.instruction_bundle import GUIDE_SOURCES
 from unittest.mock import patch
 
 
@@ -38,7 +40,7 @@ class UpdateTests(unittest.TestCase):
             (root / 'AGENTS.md').write_text('Leggere .websmith/rules.md.\n')
             (root / '.agents/skills/websmith-site/SKILL.md').write_text('Vecchie istruzioni.\n')
             for name in ('EDITORIAL_RULES.md', 'TONE_OF_VOICE.md'):
-                (root / name).unlink()
+                (root / ('.websmith/' + GUIDE_SOURCES[name])).unlink()
             (root / '.websmith/rules.md').write_text('Regole precedenti.')
             inventory_path = root / '.websmith/installed-files.json'
             inventory = json.loads(inventory_path.read_text())
@@ -50,9 +52,9 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('Nessun file modificato', output)
             self.assertEqual(before, self.snapshot(root))
             self.ok(self.cli(root / 'contents', 'update'))
-            self.assertEqual((root / 'AGENTS.md').read_bytes(), (Path(__file__).parents[1] / 'agent-config/AGENTS.md').read_bytes())
+            self.assertEqual((root / 'AGENTS.md').read_bytes(), (Path(__file__).parents[1] / 'agent-config/ENTRY.md').read_bytes())
             for name in ('EDITORIAL_RULES.md', 'TONE_OF_VOICE.md'):
-                self.assertEqual((root / name).read_bytes(), (RULES_ROOT / name).read_bytes())
+                self.assertEqual((root / ('.websmith/' + GUIDE_SOURCES[name])).read_bytes(), (RULES_ROOT.parents[3] / GUIDE_SOURCES[name]).read_bytes())
             for name, content in before.items():
                 if name.startswith(('contents/', 'templates/')) or name == '.websmith/rules.md':
                     self.assertEqual((root / name).read_bytes(), content)
@@ -72,23 +74,23 @@ class UpdateTests(unittest.TestCase):
             local_files = {}
             for name in BASE_GUIDES:
                 old_bases[name] = f'Vecchia base {name}'.encode()
-                (root / name).write_bytes(old_bases[name])
+                (root / ('.websmith/' + GUIDE_SOURCES[name])).write_bytes(old_bases[name])
                 local_name = name.replace('.md', '.local.md')
-                local_files[local_name] = f'Personalizzazione del sito: {name}'.encode()
+                local_files[local_name] = f'Personalizzazione del sito per {name[:-3]}: forma impersonale'.encode()
                 (root / local_name).write_bytes(local_files[local_name])
             # Updating bases does not depend on whether an old hash is known.
             inventory_path = root / '.websmith/installed-files.json'
             inventory = json.loads(inventory_path.read_text())
-            inventory.pop('TONE_OF_VOICE.md')
+            inventory.pop('.websmith/skills/tov/references/TONE_OF_VOICE.md')
             inventory_path.write_text(json.dumps(inventory))
             before = self.snapshot(root)
             self.ok(self.cli(root, 'update', '--dry-run'))
             self.assertEqual(before, self.snapshot(root))
             self.ok(self.cli(root, 'update'))
             for name in BASE_GUIDES:
-                self.assertEqual((root / name).read_bytes(), (RULES_ROOT / name).read_bytes())
+                self.assertEqual((root / ('.websmith/' + GUIDE_SOURCES[name])).read_bytes(), (RULES_ROOT.parents[3] / GUIDE_SOURCES[name]).read_bytes())
             for name, content in local_files.items():
-                self.assertEqual((root / name).read_bytes(), content)
+                self.assertEqual((root / 'local-skills' / name).read_bytes(), content)
             backups = list((root / '.websmith/update-backups').rglob('*.md'))
             self.assertEqual({p.name: p.read_bytes() for p in backups}, old_bases)
             self.assertFalse((root / '.websmith/update-proposals').exists())
@@ -105,7 +107,7 @@ class UpdateTests(unittest.TestCase):
             self.ok(self.cli(root, 'update'))
             for name in BASE_GUIDES:
                 self.assertFalse((root / name.replace('.md', '.local.md')).exists())
-            self.assertIn('EDITORIAL_RULES.local.md', (root / 'AGENTS.md').read_text())
+            self.assertIn('EDITORIAL_RULES.local.md', (root / '.websmith/AGENTS.md').read_text())
 
     def test_custom_agent_entry_points_still_get_proposals(self):
         from websmith import __version__
@@ -151,8 +153,8 @@ class UpdateTests(unittest.TestCase):
             self.init(root)
             outside = Path(directory) / 'outside.md'
             outside.write_text('Outside')
-            (root / 'TONE_OF_VOICE.md').unlink()
-            (root / 'TONE_OF_VOICE.md').symlink_to(outside)
+            (root / '.websmith/skills/tov/references/TONE_OF_VOICE.md').unlink()
+            (root / '.websmith/skills/tov/references/TONE_OF_VOICE.md').symlink_to(outside)
             before = self.snapshot(root)
             self.assertEqual(self.cli(root, 'update').returncode, 2)
             self.assertEqual(before, self.snapshot(root))
