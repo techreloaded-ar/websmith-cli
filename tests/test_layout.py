@@ -65,6 +65,7 @@ class LayoutTests(unittest.TestCase):
         script.parent.mkdir()
         script.write_text('#!/bin/sh\nprintf "ok"\n')
         script.chmod(0o755)
+        original_mode = script.stat().st_mode & 0o777
         self.cli('render-page', 'home')
         before = self.snapshot()
         self.cli('update', '--offline', '--dry-run', cwd=self.root / 'contents')
@@ -77,7 +78,9 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((self.root / 'local-skills/CUSTOM.local.md').read_text(), 'Altra personalizzazione.\n')
         migrated = self.root / '.websmith/scripts/check.sh'
         self.assertEqual(migrated.read_bytes(), before['scripts/check.sh'])
-        self.assertEqual(migrated.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(migrated.stat().st_mode & 0o777, original_mode)
+        if os.name != 'nt':
+            self.assertTrue(original_mode & 0o111)
         for name in ('websmith.yaml', 'skills', 'scripts', 'EDITORIAL_RULES.local.md', *GUIDE_SOURCES):
             self.assertFalse((self.root / name).exists(), name)
         for command in [('validate-site',), ('validate-pages',), ('render-page', 'home'), ('render-root-index',)]:
@@ -120,6 +123,7 @@ class LayoutTests(unittest.TestCase):
         self.cli('update', '--offline', code=2)
         self.assertEqual(before, self.snapshot())
 
+    @unittest.skipIf(os.name == 'nt', 'Symlink permissions differ on Windows')
     def test_symlinked_local_destination_is_rejected(self):
         with tempfile.TemporaryDirectory() as outside:
             shutil.rmtree(self.root / 'local-skills')
@@ -133,12 +137,13 @@ class LayoutTests(unittest.TestCase):
         script = self.root / 'old.sh'
         script.write_bytes(b'original')
         script.chmod(0o755)
+        original_mode = script.stat().st_mode & 0o777
         before = self.snapshot()
         with patch('websmith.update.os.replace', side_effect=OSError('disk full')):
             with self.assertRaises(OSError):
                 write_plan(self.root, {'old.sh': None, 'nested/new.sh': b'original'})
         self.assertEqual(before, self.snapshot())
-        self.assertEqual(script.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(script.stat().st_mode & 0o777, original_mode)
 
     def test_edits_during_migration_are_not_deleted(self):
         from websmith.migration import layout_plan
