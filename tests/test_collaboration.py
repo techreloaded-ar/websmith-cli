@@ -258,6 +258,11 @@ class CollaborationTests(unittest.TestCase):
         manifest = self.giovanni / c.MANIFEST
         data = yaml.safe_load(manifest.read_bytes())
         data['paths']['output'] = 'public'
+        data['content']['languages']['it']['output'] = 'public/it'
+        data['styles']['publish']['templates/CSS/main.css'] = 'public/shared/css/main.css'
+        data['assets']['shared_images']['output'] = 'public/shared/images'
+        data['brand']['published_logo'] = 'public/shared/images/logo.svg'
+        data['root_redirect']['output'] = 'public/index.html'
         manifest.write_text(yaml.safe_dump(data), encoding='utf-8')
         (self.giovanni / 'public').mkdir()
         (self.giovanni / 'public/index.html').write_bytes(b'<html>Custom output</html>')
