@@ -7,6 +7,48 @@
 
 ## Preparazione del gruppo
 
+Dalla versione 0.1.0a13, `open` e `list` gestiscono il primo accesso. La
+configurazione predefinita è distribuita nel file del programma
+`resources/config/collaboration.json`: contiene versione, URL di `websmith-sites`
+e ramo, senza identità personali o credenziali. Il profilo corrente usa
+`https://github.com/techreloaded-ar/websmith-sites.git`, ramo `main`.
+Una configurazione personale esistente prevale sempre. Per un altro gruppo
+si può passare `collaboration --team-config PROFILO.json open miosito.it`,
+oppure impostare `WEBSMITH_TEAM_CONFIG`; il formato è lo stesso del profilo base.
+
+L'utente può chiedere all'agente «Voglio lavorare su miosito.it». `open` tenta
+l'accesso Git già disponibile. Se il catalogo HTTPS su github.com richiede
+autenticazione, riusa GitHub CLI o ne prepara una copia locale con pacchetto e
+checksum ufficiali, quindi apre il login nel browser. Il codice temporaneo e il
+collegamento sono visibili anche nell'output dell'agente. L'utente completa
+personalmente accesso e autorizzazione; il comando riprende la preparazione del
+sito. Gli errori di rete e gli account senza permesso sul repository vengono
+segnalati senza riavviare inutilmente l'autenticazione.
+
+Git deve essere già disponibile. La preparazione di GitHub CLI non richiede
+privilegi di amministrazione; la copia locale è nella cache personale di
+Websmith. Le credenziali sono gestite da GitHub CLI. Il suo helper viene
+configurato solo nei repository Git interni di Websmith, senza modificare
+la configurazione Git globale, né aggiungere credenziali nei siti.
+`--no-login` su `open` e `list` disabilita login e preparazione automatica di gh.
+
+Nome ed email vengono riutilizzati dalla configurazione personale o da Git.
+Se mancano, l'agente li raccoglie in chat e ripete `open` con `--name` e `--email`;
+nel Terminale interattivo il comando può chiederli direttamente. Dopo l'apertura
+riuscita sono conservati per gli utilizzi successivi. `list` non richiede questi
+dati. Una destinazione già esistente non viene sovrascritta.
+
+Per il primo accesso dal Terminale, quando necessario:
+
+```bash
+websmith collaboration list
+websmith collaboration open miosito.it --name "Marta" --email marta@example.test
+```
+
+La configurazione esplicita descritta sotto resta disponibile per altri provider
+e per i collegamenti preparati dal responsabile. Il login guidato riguarda
+github.com via HTTPS; gli accessi SSH o ad altri server usano Git già configurato.
+
 Un solo repository Git, `websmith-sites`, contiene il catalogo `sites.json` nella
 radice e i sorgenti in `sites/<site.id>/`. L'identificativo è unico nel catalogo.
 Ogni sito conserva il proprio manifest e i percorsi relativi; sul computer
@@ -112,11 +154,14 @@ Websmith richiede un nuovo confronto. La validazione tecnica resta obbligatoria.
 Sono condivisi il manifest, i sorgenti dichiarati dal sito, template, componenti,
 CSS, media, guide di composizione, `AGENTS.md`, `CLAUDE.md`, gli script specifici
 del sito in `.websmith/scripts/` e le personalizzazioni in `local-skills/`.
+È condivisa anche la cartella di output dichiarata in `paths.output` nel manifest,
+normalmente `web/`, con HTML, CSS e asset generati. Nel repository comune si trova
+in `sites/<site.id>/web/` e viene ricevuta anche con `open` e `sync`.
 Il manifest può essere in `.websmith/websmith.yaml` oppure nella radice nel
 formato precedente. Gli altri metadati di `.websmith/` restano locali.
 Le personalizzazioni in `local-skills/` esprimono le regole del sito condivise dal gruppo; non sono preferenze personali del computer.
 
-Restano locali l'output generato, le bozze email non entrate nei sorgenti, la cache,
+Restano locali le bozze email non entrate nei sorgenti, la cache,
 le credenziali, lo stato dell'installazione e della collaborazione. I percorsi
 riservati, `.env*`, chiavi e materiale di recupero sono esclusi. Non inserire
 segreti in Markdown o asset pubblicabili: l'esclusione per percorso non analizza
@@ -134,7 +179,9 @@ simultanee sulla stessa cartella; non cancellare il blocco mentre una è in cors
 
 ## Condivisione e pubblicazione
 
-`share` condivide i sorgenti con i colleghi e non esegue operazioni sull'hosting.
+`share` condivide i sorgenti e l'output già presente con i colleghi, senza rigenerare
+le pagine. Per condividere HTML aggiornato, generarlo prima con composer.
+Il comando non esegue operazioni sull'hosting.
 Il responsabile deve verificare eventuali automazioni già collegate al repository:
 un servizio esterno potrebbe pubblicare in risposta a un invio. Il repository di
 collaborazione deve avere il comportamento concordato dal gruppo.

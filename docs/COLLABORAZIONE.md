@@ -70,21 +70,35 @@ Il dominio da cui riconoscere il sito è quello del manifest `.websmith/websmith
 
 ## Primo accesso di Marta
 
-Il responsabile fornisce a Marta il collegamento a `websmith-sites` e la aiuta ad
-autorizzare l'accesso al servizio Git. Il nome e l'email identificano l'autore delle
-modifiche; non sono credenziali di accesso. La configurazione è per computer:
+Dalla versione 0.1.0a13 Marta può chiedere a Codex «Usa Websmith per aprire
+miosito.it». Il responsabile deve aver autorizzato il suo account sul repository
+del gruppo e predisposto Git sul computer. Il catalogo è già configurato nel
+profilo distribuito con Websmith; le configurazioni personali esistenti prevalgono.
+
+Se serve, Websmith prepara GitHub CLI e apre il browser per l'autorizzazione.
+Il codice temporaneo e il collegamento appaiono nell'output dell'agente; Marta
+completa il login nel browser e il comando riprende. Non deve eseguire comandi
+Git o copiare password e token in chat. Le credenziali sono gestite da GitHub CLI;
+l'helper Git viene configurato solo nelle copie interne di Websmith.
+
+Nome ed email per firmare le modifiche sono riutilizzati dalla configurazione
+personale o da Git. Se mancano, Codex li chiede in chat e li passa all'apertura;
+sono salvati dopo la preparazione riuscita del sito. Dal Terminale il flusso è:
 
 ```bash
-websmith collaboration configure --repository https://github.com/ORGANIZZAZIONE/websmith-sites.git --name "Marta" --email marta@example.test
 websmith collaboration list
-websmith collaboration open miosito.it --destination ./miosito --agent codex
+websmith collaboration open miosito.it --destination ./miosito --agent codex --name "Marta" --email marta@example.test
 ```
+
+Il profilo del gruppo è `src/websmith/resources/config/collaboration.json` nel
+repository di sviluppo e `resources/config/collaboration.json` nel programma.
+Contiene URL e ramo di `https://github.com/techreloaded-ar/websmith-sites.git`.
+Per un'altra configurazione iniziale usare `collaboration --team-config FILE`
+oppure `WEBSMITH_TEAM_CONFIG`; la configurazione personale esistente prevale.
+`--no-login` su `open` e `list` impedisce apertura del browser e installazione di gh.
 
 Marta apre la cartella preparata in Codex o Claude. Le skill sono installate nel
 sito e le successive richieste possono essere quelle della tabella iniziale.
-In alternativa può chiedere all'agente di eseguire la configurazione e l'apertura,
-fornendo il collegamento al catalogo e la propria identità: non deve conoscere
-i comandi Git.
 
 `open` richiede una cartella nuova e non sovrascrive cartelle esistenti.
 `--agent claude` prepara i riferimenti per Claude. `--offline` riguarda solo le
@@ -108,15 +122,20 @@ aggiornano la cache Git interna. Prima di applicare o inviare vengono controllat
 manifest e pagine della versione combinata. L'anteprima HTML si genera con composer.
 
 La condivisione include le regole specifiche del sito nei file `.local.md` della cartella `local-skills/`.
-Output generato, dati personali dell'installazione e bozze email non importate
+Include anche la cartella di output indicata nel manifest (`paths.output`, normalmente
+`web/`), con HTML, CSS e asset generati, sotto `sites/<site.id>/web/` nel repository.
+`open` e `sync` ricevono anche questi file. `share` invia l'output già presente:
+per aggiornarlo, generare le pagine con composer prima della condivisione.
+Dati personali dell'installazione e bozze email non importate
 nei sorgenti rimangono locali. Il Git interno non modifica lo staging o il ramo
 di un eventuale repository Git già usato nella cartella del sito.
 
 ## Limiti della prima versione
 
-L'accesso iniziale a Git richiede una preparazione del computer e i permessi del
-provider; Websmith riconosce gli errori di accesso e li presenta in italiano, ma
-non implementa un login GitHub proprietario. Il catalogo elenca i siti registrati,
+Git deve essere disponibile sul computer e l'account deve avere i permessi del
+provider. Il login guidato usa il flusso standard di GitHub CLI per github.com
+via HTTPS; SSH e altri server usano l'accesso Git già predisposto. Gli errori
+di rete non vengono interpretati come richiesta di ripetere il login. Il catalogo elenca i siti registrati,
 mentre i permessi effettivi riguardano il repository comune e sono verificati dal servizio Git.
 
 Non sono previste modifica simultanea in tempo reale, prenotazione remota dei file,

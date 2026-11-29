@@ -11,6 +11,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 from websmith import collaboration as c
 
 
@@ -97,6 +99,28 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(result, 2)
         self.assertEqual(before, self.working_files(self.marta))
 
+    def test_first_open_configures_a_new_colleague_from_the_team_profile(self):
+        profile = self.root / 'team.json'
+        profile.write_bytes(c.encoded(dict(version=1, catalog=str(self.catalog), branch='main')))
+        personal = self.root / 'new-colleague.json'
+        destination = self.root / 'new colleague site'
+        self.ok_cli(self.root, 'collaboration', '--config', personal, '--team-config', profile,
+                    'list')
+        self.assertFalse(personal.exists())  # Listing sites does not require an author's identity.
+        self.ok_cli(self.root, 'collaboration', '--config', personal, '--team-config', profile,
+                    'open', 'miosito.it', '--destination', destination, '--offline',
+                    '--name', 'Nuova collega', '--email', 'collega@example.test')
+        self.assertEqual((destination / self.page).read_bytes(), (self.giovanni / self.page).read_bytes())
+        config = json.loads(personal.read_text())
+        self.assertEqual(config['catalog'], str(self.catalog))
+        self.assertEqual(config['identity'], dict(name='Nuova collega', email='collega@example.test'))
+        self.assertEqual(c.state_for(destination)['identity'], config['identity'])
+        before = personal.read_bytes()
+        profile.unlink()
+        self.ok_cli(self.root, 'collaboration', '--config', personal, 'open', 'miosito.it',
+                    '--destination', self.root / 'another copy', '--offline')
+        self.assertEqual(personal.read_bytes(), before)
+
     def test_legacy_layout_migration_is_shared_and_received(self):
         from test_layout import legacy_layout
         legacy_layout(self.giovanni)
@@ -182,12 +206,22 @@ class CollaborationTests(unittest.TestCase):
         self.ok('sync', self.marta)
         self.assertFalse((self.marta / 'media/shared.bin').exists())
 
-    def test_generated_output_machine_state_and_secrets_are_not_shared(self):
+    def test_generated_output_is_shared_but_machine_state_and_secrets_are_not(self):
         (self.giovanni / 'media/.env.local').write_text('NOT-A-REAL-SECRET', encoding='utf-8')
         (self.giovanni / 'media/private.key').write_text('NOT-A-REAL-KEY', encoding='utf-8')
         (self.giovanni / '.websmith/private.json').write_text('personal data', encoding='utf-8')
         (self.giovanni / 'web').mkdir(exist_ok=True)
-        (self.giovanni / 'web/index.html').write_text('local preview', encoding='utf-8')
+        output = {
+            'web/index.html': b'<html>Published site</html>',
+            'web/css/site.css': b'body { color: purple; }',
+            'web/images/hero.webp': b'generated\x00image',
+        }
+        for name, content in output.items():
+            path = self.giovanni / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        (self.giovanni / 'web/.env.local').write_text('NOT-A-REAL-SECRET', encoding='utf-8')
+        (self.giovanni / 'web/private.key').write_text('NOT-A-REAL-KEY', encoding='utf-8')
         (self.giovanni / 'media/new.webp').write_bytes(b'new image')
         self.ok('share', self.giovanni)
         tracked = c.git('ls-tree', '-r', '--name-only', 'refs/heads/main', repo=self.remote).stdout.decode()
@@ -197,10 +231,44 @@ class CollaborationTests(unittest.TestCase):
         for name in ('.websmith/inbox.json', '.websmith/project.json', '.websmith/installed-files.json',
                      '.websmith/collaboration/', '.websmith/update-backups/'):
             self.assertNotIn(name, tracked)
-        self.assertNotIn('web/index.html', tracked)
+        for name in output:
+            self.assertIn('sites/miosito/' + name, tracked)
         self.ok('sync', self.marta)
         self.assertEqual((self.marta / 'media/new.webp').read_bytes(), b'new image')
         self.assertFalse((self.marta / 'media/.env.local').exists())
+        self.assertFalse((self.marta / 'web/.env.local').exists())
+        self.assertFalse((self.marta / 'web/private.key').exists())
+        destination = self.root / 'site with output'
+        self.ok('open', config=self.config_m, destination=destination)
+        for root in (self.marta, destination):
+            for name, content in output.items():
+                self.assertEqual((root / name).read_bytes(), content)
+            self.assertFalse((root / 'web/.env.local').exists())
+            self.assertFalse((root / 'web/private.key').exists())
+        (self.giovanni / 'web/index.html').write_bytes(b'<html>Updated site</html>')
+        (self.giovanni / 'web/images/hero.webp').write_bytes(b'updated\x00image')
+        (self.giovanni / 'web/css/site.css').unlink()
+        self.ok('share', self.giovanni)
+        self.ok('sync', self.marta)
+        self.assertEqual((self.marta / 'web/index.html').read_bytes(), b'<html>Updated site</html>')
+        self.assertEqual((self.marta / 'web/images/hero.webp').read_bytes(), b'updated\x00image')
+        self.assertFalse((self.marta / 'web/css/site.css').exists())
+
+    def test_output_directory_is_selected_from_the_manifest(self):
+        manifest = self.giovanni / c.MANIFEST
+        data = yaml.safe_load(manifest.read_bytes())
+        data['paths']['output'] = 'public'
+        manifest.write_text(yaml.safe_dump(data), encoding='utf-8')
+        (self.giovanni / 'public').mkdir()
+        (self.giovanni / 'public/index.html').write_bytes(b'<html>Custom output</html>')
+        (self.giovanni / 'public/.env').write_bytes(b'NOT-A-REAL-SECRET')
+        self.ok('share', self.giovanni)
+        tracked = c.git('ls-tree', '-r', '--name-only', 'refs/heads/main', repo=self.remote).stdout.decode()
+        self.assertIn('sites/miosito/public/index.html', tracked)
+        self.assertNotIn('public/.env', tracked)
+        self.ok('sync', self.marta)
+        self.assertEqual((self.marta / 'public/index.html').read_bytes(), b'<html>Custom output</html>')
+        self.assertFalse((self.marta / 'public/.env').exists())
 
     def test_validation_blocks_invalid_content_before_upload(self):
         before = self.head()

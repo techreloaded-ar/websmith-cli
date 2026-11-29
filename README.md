@@ -51,6 +51,24 @@ preparare una copia locale, ricevere aggiornamenti e condividere il lavoro.
 Git gestisce le versioni internamente; l'agente presenta richieste e risultati
 in italiano. Sono necessari Git e l'accesso al servizio scelto per questa funzione.
 
+
+Da `0.1.0a13`, il primo accesso è guidato: si può chiedere a Codex «Usa Websmith
+per aprire miosito.it». Il catalogo predefinito è nel file
+`src/websmith/resources/config/collaboration.json`, distribuito anche nel
+programma: `https://github.com/techreloaded-ar/websmith-sites.git`, ramo `main`.
+Una configurazione personale esistente viene mantenuta. `open` e `list` provano
+l'accesso disponibile; se il catalogo GitHub HTTPS richiede autenticazione,
+Websmith prepara GitHub CLI quando manca, apre il browser e riprende dopo
+l'autorizzazione. L'utente deve avere i permessi sul repository del gruppo.
+I dati per firmare le modifiche sono richiesti una sola volta, se mancanti.
+
+Git deve essere disponibile. GitHub CLI viene recuperato dai pacchetti ufficiali
+con verifica del checksum e conservato nella cache personale; non sono necessari
+privilegi di amministrazione. L'helper di autenticazione viene configurato solo
+nei repository Git interni di Websmith. Il login e l'eventuale codice temporaneo
+si completano nel browser anche quando il comando è avviato dall'agente.
+`--no-login` disabilita l'accesso guidato per le esecuzioni che lo richiedono.
+
 ```bash
 websmith collaboration list
 websmith collaboration open miosito.it --destination ./miosito
@@ -81,7 +99,7 @@ curl -fsSL https://raw.githubusercontent.com/techreloaded-ar/websmith-cli/main/s
 Lo script scarica l'eseguibile autonomo della release GitHub corrente, verifica
 il checksum SHA-256 e installa `~/.local/bin/websmith`. Non richiede Python,
 Node.js, npm o Git. Servono Bash, curl, unzip e shasum oppure sha256sum.
-La funzione facoltativa `collaboration` richiede invece Git e l'accesso autorizzato
+La funzione facoltativa `collaboration` richiede Git e l'accesso autorizzato
 ai repository del gruppo; non occorrono per generazione, revisione o controllo posta.
 Su Linux sono supportate le distribuzioni compatibili con Ubuntu 22.04 o successive.
 I target Mac sono Intel e Apple Silicon.

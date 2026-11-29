@@ -13,6 +13,7 @@ subprocess.run([
     sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile',
     '--name', 'websmith', '--paths', str(root / 'src'), '--collect-submodules', 'websmith',
     '--add-data', str(root / 'src/websmith/resources/schemas') + ':websmith/resources/schemas',
+    '--add-data', str(root / 'src/websmith/resources/config') + ':websmith/resources/config',
     '--collect-all', 'playwright', '--collect-all', 'certifi', '--collect-all', 'jsonschema_specifications', '--copy-metadata', 'jsonschema',
     '--distpath', str(root / 'dist/native'), '--workpath', str(root / 'build/native'),
     '--specpath', str(root / 'build'), str(root / 'src/websmith_native.py'),

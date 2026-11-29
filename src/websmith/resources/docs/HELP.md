@@ -112,6 +112,14 @@ Dopo la configurazione iniziale dell'accesso Git e del catalogo, puoi chiedere
 all'agente «Quali siti sono disponibili?», «Voglio lavorare su miosito.it»,
 «Ci sono aggiornamenti degli altri?» oppure «Condividi le mie modifiche».
 La skill `collaboration` guida il lavoro senza richiedere comandi Git all'utente.
+Da `0.1.0a13`, `open` e `list` usano il profilo del gruppo distribuito con il
+programma quando manca la configurazione personale. Il primo accesso GitHub
+HTTPS avvia il browser se necessario e può preparare automaticamente GitHub CLI.
+L'utente completa l'autorizzazione con il proprio account. Nome ed email si
+passano a `open` con `--name` e `--email` quando non sono già configurati.
+`--no-login` disabilita il login guidato; `collaboration --team-config FILE`
+seleziona un altro profilo iniziale, senza sostituire configurazioni personali.
+
 Un solo repository `websmith-sites` contiene `sites.json` e i siti nelle cartelle
 `sites/<identificativo>/`. Ogni copia locale mostra solo il sito scelto e gli
 invii conservano gli altri siti. I permessi del repository comprendono tutti i siti.
@@ -124,6 +132,10 @@ websmith collaboration open miosito.it --destination ./miosito
 
 Dalla cartella del sito: `websmith collaboration status` controlla,
 `websmith collaboration sync` riceve e `websmith collaboration share` condivide.
+La condivisione comprende sorgenti e cartella di output del manifest
+(`paths.output`, normalmente `web/`), con HTML, CSS e asset generati.
+`open` e `sync` ricevono anche l'output; `share` invia i file già presenti.
+Generare le pagine prima di condividerle per inviare HTML aggiornato.
 `sync` e `share` accettano `--dry-run`: confrontano senza cambiare sorgenti o
 inviare modifiche, aggiornando solo la cache Git interna. Gli aggiornamenti
 compatibili sono combinati; le sovrapposizioni conservano i file e richiedono

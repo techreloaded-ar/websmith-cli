@@ -173,6 +173,16 @@ and proposals when modified locally. Managed guide references use the same
 refresh-and-backup policy. During layout migration, `.local.md` files move to
 `local-skills/`; explicit path references are updated with original bytes backed up.
 `update --dry-run` writes nothing. By default, update checks published GitHub releases (including prereleases).
+Since a13, `collaboration open` and `list` can bootstrap access from the bundled
+`resources/config/collaboration.json` team profile, or `--team-config` / `WEBSMITH_TEAM_CONFIG`.
+Existing personal configuration takes precedence. GitHub HTTPS authentication reuses
+working Git access; otherwise it uses GitHub CLI with a browser/device flow. Missing
+GitHub CLI can be installed from checksum-verified official cli/cli archives in a
+user-owned cache. Git must already be available. Authentication helpers are configured
+only in isolated Websmith repositories, never globally. Name/email are reused or
+collected once, and saved after a successful open. Permission failures and network
+failures do not trigger repeated logins. `--no-login` disables onboarding side effects.
+
 The separate `collaboration` commands use Git to share site sources. A single repository, websmith-sites, owns
 the root sites.json catalog and one sites/SITE_ID subtree per site. Catalog entries
 and local state bind each site to exactly that path. Source snapshots strip this
@@ -187,8 +197,10 @@ store comparison copies; explicit resolutions bind to the base/local/shared
 content hashes and expire if any changes. Source application backs up original
 bytes and restores files and state after a write failure. Collaboration previews
 may refresh the internal Git cache but do not alter sources or push. Site-local
-rule overrides are team sources; machine state, generated output and private
-paths are excluded. Remote files outside the declared source selection remain
+rule overrides and the manifest's paths.output directory (normally web/, including
+generated HTML, CSS and assets) are shared by share, open and sync. Sharing does
+not render pages; it transfers existing output. Machine state and private paths
+are excluded. Remote files outside the declared selection remain
 untouched. Git transport uses system credentials and requires a prepared Git
 installation. No hosting operation is performed, but provider hooks and automation
 are controlled by the site's administrator. These commands require a binary

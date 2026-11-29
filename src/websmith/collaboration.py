@@ -133,6 +133,13 @@ def read_json(path):
 def settings(args):
     path = config_path(args)
     if not path.is_file():
+        if path.is_symlink():
+            raise CollaborationError('La configurazione non può essere un collegamento simbolico.')
+        if path.exists():
+            raise CollaborationError('Il percorso della configurazione non è un file. Verificarlo prima di proseguire.')
+        if getattr(args, 'collaboration_action', None) in {'open', 'list'}:
+            from .onboarding import default_settings
+            return default_settings(args)
         raise CollaborationError('La collaborazione non è ancora configurata. Chiedere il collegamento al catalogo e usare «collaboration configure».')
     config = read_json(path)
     remote_address(config.get('catalog'))
@@ -209,9 +216,17 @@ def catalog_entries(repo, commit):
 
 def catalog(args):
     config = settings(args)
+    guided = getattr(args, 'collaboration_action', None) in {'open', 'list'}
+    if guided:
+        args._opening_config = config
+        path = config_path(args)
+        args._opening_config_bytes = path.read_bytes() if path.exists() else None
     with tempfile.TemporaryDirectory(prefix='websmith-catalog-') as folder:
         repo = Path(folder) / 'catalog.git'
         init_repo(repo)
+        if guided:
+            from .onboarding import ensure_access
+            ensure_access(args, repo, config)
         return [dict(site, remote=config['catalog'], branch=config['branch'])
                 for site in catalog_entries(repo, fetch(repo, config['catalog'], config['branch']))]
 
@@ -220,17 +235,16 @@ def catalog(args):
 class Selection:
     directories: set
     files: set
-    outputs: set
 
     def includes(self, name):
         relative_name(name)
-        if private_path(name) or any(name == p or name.startswith(p + '/') for p in self.outputs):
+        if private_path(name):
             return False
         return name in self.files or any(name.startswith(p + '/') for p in self.directories)
 
 
 def selection(manifests):
-    directories, files, outputs = {'local-skills', '.websmith/scripts'}, {MANIFEST, LEGACY_MANIFEST, 'AGENTS.md', 'CLAUDE.md'}, set()
+    directories, files = {'local-skills', '.websmith/scripts'}, {MANIFEST, LEGACY_MANIFEST, 'AGENTS.md', 'CLAUDE.md'}
     for name in ROOT_RULES:
         files.update((name, name.replace('.md', '.local.md')))
     for raw in manifests:
@@ -241,8 +255,7 @@ def selection(manifests):
             raise CollaborationError('Manifest del sito non valido.')
         try:
             paths, assets = data['paths'], data['assets']
-            outputs.add(relative_name(paths['output']))
-            for key in ('contents', 'templates', 'components', 'css', 'media'):
+            for key in ('contents', 'templates', 'components', 'css', 'media', 'output'):
                 directories.add(relative_name(paths[key]))
             for source in [assets['shared_images']['source'], *assets['editorial_sources'], *assets['resolution_roots']]:
                 directories.add(relative_name(source))
@@ -254,10 +267,10 @@ def selection(manifests):
                       else 'local-skills/' + PurePosixPath(guide).with_suffix('.local.md').name)
         except (KeyError, TypeError, ValueError):
             raise CollaborationError('Il manifest non dichiara tutti i percorsi necessari alla condivisione.') from None
-    for name in directories | files | outputs:
+    for name in directories | files:
         if private_path(name) and name != '.websmith/scripts':
             raise CollaborationError('Il manifest include un percorso riservato; correggerlo prima di condividere.')
-    return Selection(directories, files, outputs)
+    return Selection(directories, files)
 
 
 def remote_snapshot(repo, commit, choose, prefix=''):
@@ -585,6 +598,8 @@ def connect(args):
 
 
 def open_site(args):
+    if args.destination and (args.destination.exists() or args.destination.is_symlink()):
+        raise CollaborationError('La cartella scelta esiste già. Scegliere una nuova cartella; per un sito esistente usare «connect».')
     matches = [site for site in catalog(args)
                if site['id'] == args.site_id or (site['url'] and urlsplit(site['url']).hostname == args.site_id)]
     if not matches:
@@ -595,12 +610,17 @@ def open_site(args):
     destination = (args.destination or Path.cwd() / site['id']).absolute()
     if destination.exists() or destination.is_symlink():
         raise CollaborationError('La cartella scelta esiste già. Scegliere una nuova cartella; per un sito esistente usare «connect».')
+    from .onboarding import author_identity, configure_helper
+    config = args._opening_config
+    author = author_identity(args, config)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.websmith-open-', dir=destination.parent) as folder:
         root = Path(folder) / 'site'
         root.mkdir()
         repo = repository_path(root)
         init_repo(repo)
+        if getattr(args, '_github_cli', None):
+            configure_helper(repo, args._github_cli)
         commit = fetch(repo, site['remote'], site['branch'])
         if commit is None:
             raise CollaborationError('Il sito non ha ancora una versione condivisa. Chiedere al responsabile di condividere la prima versione.')
@@ -619,12 +639,17 @@ def open_site(args):
                                        offline=args.offline)) != 0:
             raise CollaborationError('Preparazione delle istruzioni non riuscita. La destinazione non è stata creata.')
         hide_entry_points(root)
-        author = settings(args)['identity']
         state = dict(version=1, site_id=site['id'], remote=site['remote'], branch=site['branch'],
                      path=prefix, base=commit, resolutions={}, identity=identity(SimpleNamespace(**author)))
         write_plan(root, {STATE: encoded(state)})
         if destination.exists() or destination.is_symlink():
             raise CollaborationError('La destinazione è stata creata da un’altra operazione: nessun file è stato sostituito.')
+        personal = dict(config, identity=author)
+        if personal != config or args._opening_config_bytes is None:
+            path = config_path(args)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_plan(path.parent, {path.name: encoded(personal)},
+                       expected={path.name: args._opening_config_bytes})
         root.rename(destination)
     print(f'Sito «{site["name"]}» pronto in {destination}. Apri questa cartella nel tuo agente e lavora normalmente.')
     return 0
@@ -635,7 +660,7 @@ def list_sites(args):
     if not sites:
         print('Nessun sito nel catalogo condiviso. Il responsabile può aggiungerlo con «register».')
     for site in sites:
-        print(f'{site["id"]} — {site["name"]}' + (f' — {site["url"]}' if site['url'] else ''))
+        print(f'{site["id"]} - {site["name"]}' + (f' - {site["url"]}' if site['url'] else ''))
     print('Il catalogo indica i siti disponibili; l’accesso effettivo dipende dai permessi del tuo account.')
     return 0
 
@@ -792,18 +817,23 @@ def command_collaboration(args):
 def add_parser(subparsers):
     parser = subparsers.add_parser('collaboration', aliases=['collab'], help='Sceglie siti condivisi, riceve aggiornamenti e condivide il lavoro con il team')
     parser.add_argument('--config', type=Path, help='Configurazione personale alternativa (prima dell’azione)')
+    parser.add_argument('--team-config', type=Path, help='Profilo del gruppo per il primo accesso; la configurazione personale esistente prevale')
     actions = parser.add_subparsers(dest='collaboration_action', required=True)
     setup = actions.add_parser('configure', help='Configura il catalogo e la tua identità una volta per computer')
     setup.add_argument('--catalog', '--repository', dest='catalog', required=True, help='Indirizzo Git del repository comune websmith-sites')
     setup.add_argument('--branch', default='main')
     setup.add_argument('--name', required=True, help='Il tuo nome')
     setup.add_argument('--email', required=True, help='La tua email')
-    actions.add_parser('list', help='Mostra i siti nel catalogo condiviso')
-    opening = actions.add_parser('open', help='Prepara un sito del catalogo in una nuova cartella locale')
+    listing = actions.add_parser('list', help='Mostra i siti nel catalogo condiviso; avvia l’accesso guidato se necessario')
+    listing.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
+    opening = actions.add_parser('open', help='Collega l’account nel browser se necessario e prepara il sito in una nuova cartella locale')
     opening.add_argument('site_id', help='Identificativo del sito o dominio')
     opening.add_argument('--destination', type=Path, help='Nuova cartella da creare; predefinita ./IDENTIFICATIVO')
     opening.add_argument('--agent', choices=['codex', 'claude', 'none'], default='codex')
     opening.add_argument('--offline', action='store_true', help='Usa le istruzioni Websmith già disponibili; il sito viene comunque scaricato da Git')
+    opening.add_argument('--name', help='Nome con cui firmare le modifiche; chiesto una sola volta se mancante')
+    opening.add_argument('--email', help='Email con cui firmare le modifiche; chiesta una sola volta se mancante')
+    opening.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
     connection = actions.add_parser('connect', help='Collega un sito locale esistente al suo repository condiviso')
     actions.add_parser('register', help='Aggiunge il sito collegato al catalogo condiviso')
     actions.add_parser('status', help='Mostra il lavoro locale e gli aggiornamenti degli altri')
