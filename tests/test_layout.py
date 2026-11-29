@@ -45,10 +45,12 @@ class LayoutTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.cli('init', '--yes', '--agent', 'codex', '--offline')
 
-    def cli(self, *args, code=0, cwd=None):
+    def cli(self, *args, code=0, cwd=None, encoding=None):
         command = ([os.environ['WEBSMITH_TEST_BINARY']] if os.environ.get('WEBSMITH_TEST_BINARY')
                    else [sys.executable, '-m', 'websmith'])
-        result = subprocess.run([*command, *args], cwd=cwd or self.root, capture_output=True, text=True)
+        env = {**os.environ, 'PYTHONIOENCODING': encoding} if encoding else None
+        result = subprocess.run([*command, *args], cwd=cwd or self.root, capture_output=True,
+                                text=True, encoding=encoding, env=env)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result.stdout
 
@@ -96,6 +98,15 @@ class LayoutTests(unittest.TestCase):
         before = self.snapshot()
         self.cli('update', '--offline', code=2)
         self.assertEqual(before, self.snapshot())
+
+    def test_migration_works_with_windows_console_encoding(self):
+        (self.root / 'TONE_OF_VOICE.local.md').write_text('Site-specific voice')
+        before = self.snapshot()
+        self.assertIn('Spostamento:', self.cli('update', '--offline', '--dry-run', encoding='cp1252'))
+        self.assertEqual(before, self.snapshot())
+        self.cli('update', '--offline', encoding='cp1252')
+        self.assertFalse((self.root / 'TONE_OF_VOICE.local.md').exists())
+        self.assertEqual((self.root / 'local-skills/TONE_OF_VOICE.local.md').read_text(), 'Site-specific voice')
 
     def test_validation_reports_two_manifests_without_traceback(self):
         (self.root / 'websmith.yaml').write_bytes((self.root / MANIFEST).read_bytes())

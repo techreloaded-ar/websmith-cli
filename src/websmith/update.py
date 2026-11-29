@@ -201,7 +201,7 @@ def command_update(args) -> int:
             if (root / name).read_bytes() != data:
                 writes[name] = data
         for old, new in moved.items():
-            print(f'Spostamento: {old} → {new}')
+            print(f'Spostamento: {old} -> {new}')
         for message in messages:
             print(message)
         if args.dry_run:
