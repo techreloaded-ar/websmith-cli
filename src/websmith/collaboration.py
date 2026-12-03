@@ -10,6 +10,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -205,6 +206,25 @@ def encoded(value):
 def init_repo(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     git('init', '--bare', str(path))
+
+
+def remove_repository(path):
+    """Remove an internal repository, including Git's read-only object files."""
+    def retry_readonly(function, name, exception):
+        error = exception[1]
+        target = Path(name)
+        if (not isinstance(error, PermissionError) or function not in (os.unlink, os.rmdir)
+                or target.is_symlink()):
+            raise error
+        mode = target.stat().st_mode
+        if mode & stat.S_IWUSR:
+            raise error
+        # Windows refuses to delete read-only Git objects. Change only the
+        # failed internal file, then retry; all other errors still propagate.
+        target.chmod(mode | stat.S_IWUSR)
+        function(name)
+
+    shutil.rmtree(path, onerror=retry_readonly)
 
 
 def fetch(repo, remote, branch):
@@ -641,7 +661,7 @@ def connect(args):
                          identity=identity(SimpleNamespace(**config['identity'])))
             write_plan(root, {STATE: encoded(state)})
         except Exception:
-            shutil.rmtree(repo)
+            remove_repository(repo)
             raise
     print('Sito collegato. Il lavoro locale è conservato. Usa «status» per confrontarlo o «put» per condividerlo.')
     return 0
@@ -774,7 +794,7 @@ def get(args):
             return result
         finally:
             if not state_path.exists():
-                shutil.rmtree(repo)
+                remove_repository(repo)
 
 
 def list_sites(args):

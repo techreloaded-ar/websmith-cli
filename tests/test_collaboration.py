@@ -1,9 +1,11 @@
 import contextlib
+import errno
 import io
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -210,6 +212,7 @@ class CollaborationTests(unittest.TestCase):
                 self.assertEqual(config, self.config_m.read_bytes())
                 self.assertEqual(head, self.head())
                 self.assertFalse((root / c.STATE).exists())
+                self.assertFalse((root / c.REPO).exists())
                 self.assertFalse((root / '.websmith/project.json').exists())
                 self.assertFalse((root / '.websmith/collaboration/conflicts').exists())
                 if not conflict:
@@ -628,6 +631,51 @@ class CollaborationTests(unittest.TestCase):
         result, output = self.invoke('get', self.marta)
         self.assertEqual(result, 2, output)
         self.assertEqual(before, self.working_files(self.marta))
+
+
+class CollaborationCleanupTests(unittest.TestCase):
+    def test_readonly_git_objects_are_removed_with_windows_unlink_rules(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / 'repository.git'
+            packed = repo / 'objects/pack/pack-example.pack'
+            packed.parent.mkdir(parents=True)
+            packed.write_bytes(b'Git object data')
+            packed.chmod(stat.S_IRUSR)
+            original_unlink = os.unlink
+
+            def windows_unlink(name, *args, **kwargs):
+                if Path(name).name == packed.name and not packed.stat().st_mode & stat.S_IWUSR:
+                    raise PermissionError(errno.EACCES, 'Read-only object', str(packed))
+                return original_unlink(name, *args, **kwargs)
+
+            with patch.object(c.os, 'unlink', side_effect=windows_unlink):
+                # This is the old cleanup's failure on Windows.
+                with self.assertRaises(PermissionError):
+                    shutil.rmtree(repo)
+                self.assertTrue(repo.exists())
+                c.remove_repository(repo)
+            self.assertFalse(repo.exists())
+
+    def test_other_cleanup_errors_are_reported_without_changing_files(self):
+        for error in (PermissionError(errno.EACCES, 'Access denied'), OSError(errno.EIO, 'I/O error')):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as folder:
+                repo = Path(folder) / 'repository.git'
+                repo.mkdir()
+                target = repo / 'config'
+                target.write_bytes(b'Keep this file')
+                mode = target.stat().st_mode
+                original_unlink = os.unlink
+
+                def failing_unlink(name, *args, **kwargs):
+                    if Path(name).name == target.name:
+                        raise error
+                    return original_unlink(name, *args, **kwargs)
+
+                with patch.object(c.os, 'unlink', side_effect=failing_unlink):
+                    with self.assertRaises(type(error)):
+                        c.remove_repository(repo)
+                self.assertEqual(target.read_bytes(), b'Keep this file')
+                self.assertEqual(target.stat().st_mode, mode)
 
 
 class CollaborationPushTests(unittest.TestCase):
