@@ -555,9 +555,7 @@ Nei comandi che richiedono SITE come argomento, indicare il percorso assoluto de
 ### Opzioni globali
 
 ```text
-websmith [-h] [--site-root SITE_ROOT] [--version]
-                {inbox,collaboration,collab,import,browser-install,init,update,inspect,validate-site,validate-frontmatter,validate-page,validate-pages,validate-family,resolve-page,sync-translations,parse-component,render-root-index,render-index,render-page,render-archetipo,render-archetipo-beta,render-documentazione,render-team,render-team-pages,HELP,help}
-                ...
+websmith [-h] [--site-root SITE_ROOT] [--version] {inbox,collaboration,collab,import,browser-install,init,update,inspect,validate-site,validate-frontmatter,validate-page,validate-pages,validate-family,resolve-page,sync-translations,parse-component,render-root-index,render-index,render-page,render-archetipo,render-archetipo-beta,render-documentazione,render-team,render-team-pages,HELP,help} ...
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -580,9 +578,7 @@ websmith inbox [-h] {configure,fetch} ...
 Imposta server IMAP TLS e username per questo sito, senza salvare la password.
 
 ```text
-websmith inbox configure [-h] [--profile {shared,techreloaded}] [--host HOST]
-                                [--port PORT] [--username USERNAME] [--recipient RECIPIENT]
-                                [--folder FOLDER] [--password-env PASSWORD_ENV]
+websmith inbox configure [-h] [--profile {shared,techreloaded}] [--host HOST] [--port PORT] [--username USERNAME] [--recipient RECIPIENT] [--folder FOLDER] [--password-env PASSWORD_ENV]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -603,8 +599,7 @@ Salva `.websmith/inbox.json`, senza password. I valori espliciti prevalgono su p
 Scarica gli allegati .md/.markdown o corpi text/markdown contrassegnati per il sito.
 
 ```text
-websmith inbox fetch [-h] [--limit LIMIT] [--max-message-bytes MAX_MESSAGE_BYTES]
-                            [--timeout TIMEOUT] [--dry-run]
+websmith inbox fetch [-h] [--limit LIMIT] [--max-message-bytes MAX_MESSAGE_BYTES] [--timeout TIMEOUT] [--dry-run]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -622,8 +617,7 @@ Filtra per sito e destinatario; non equivale alla prova «c’è posta per me?»
 Sceglie siti condivisi, riceve aggiornamenti e condivide il lavoro con il team.
 
 ```text
-websmith collaboration [-h] [--config CONFIG] [--team-config TEAM_CONFIG]
-                              {configure,list,get,connect,register,status,put,resolve} ...
+websmith collaboration [-h] [--config CONFIG] [--team-config TEAM_CONFIG] {configure,list,get,connect,register,status,put,resolve} ...
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -639,8 +633,7 @@ Alias: `collab`. Le opzioni di questo gruppo vanno prima dell’azione, per esem
 Configura il catalogo e la tua identità una volta per computer.
 
 ```text
-websmith collaboration configure [-h] --catalog CATALOG [--branch BRANCH] --name NAME
-                                        --email EMAIL
+websmith collaboration configure [-h] --catalog CATALOG [--branch BRANCH] --name NAME --email EMAIL
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -671,9 +664,7 @@ websmith collaboration list [-h] [--no-login]
 Scarica il sito o riceve gli aggiornamenti nella cartella corrente, conservando il lavoro locale.
 
 ```text
-websmith collaboration get [-h] [--dry-run] [--agent {codex,claude,none}] [--offline]
-                                  [--name NAME] [--email EMAIL] [--no-login]
-                                  [site_id]
+websmith collaboration get [-h] [--dry-run] [--agent {codex,claude,none}] [--offline] [--name NAME] [--email EMAIL] [--no-login] [site_id]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -759,12 +750,7 @@ Registra la scelta soltanto per le versioni confrontate. Applicarla con `get` o,
 Acquisisce un sito pubblico senza modificare i sorgenti Websmith.
 
 ```text
-websmith import [-h] [--output OUTPUT] [--max-pages MAX_PAGES] [--max-depth MAX_DEPTH]
-                       [--max-assets MAX_ASSETS] [--max-file-bytes MAX_FILE_BYTES]
-                       [--max-total-bytes MAX_TOTAL_BYTES] [--timeout TIMEOUT] [--delay DELAY]
-                       [--browser] [--browser-headless] [--single-page]
-                       [--browser-channel {chrome,chromium,msedge}]
-                       url
+websmith import [-h] [--output OUTPUT] [--max-pages MAX_PAGES] [--max-depth MAX_DEPTH] [--max-assets MAX_ASSETS] [--max-file-bytes MAX_FILE_BYTES] [--max-total-bytes MAX_TOTAL_BYTES] [--timeout TIMEOUT] [--delay DELAY] [--browser] [--browser-headless] [--single-page] [--browser-channel {chrome,chromium,msedge}] url
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -806,8 +792,7 @@ Installa soltanto il Chromium usato dall’acquisizione browser. `--check` verif
 Inizializza Websmith nella cartella corrente senza sovrascrivere file.
 
 ```text
-websmith init [-h] [--yes] [--name NAME] [--id ID] [--url URL] [--language {it,en}]
-                     [--agent {codex,claude,none}] [--offline]
+websmith init [-h] [--yes] [--name NAME] [--id ID] [--url URL] [--language {it,en}] [--agent {codex,claude,none}] [--offline]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -1104,8 +1089,7 @@ Scorciatoia storica specifica di TechReloaded: richiede quella struttura e può 
 Panoramica: cosa puoi fare, prompt per l'agente e comandi (HELP guida per la guida completa).
 
 ```text
-websmith HELP [-h]
-                     [{HELP,browser-install,collab,collaboration,guida,help,import,inbox,init,inspect,parse-component,render-archetipo,render-archetipo-beta,render-documentazione,render-index,render-page,render-root-index,render-team,render-team-pages,resolve-page,sync-translations,update,validate-family,validate-frontmatter,validate-page,validate-pages,validate-site}]
+websmith HELP [-h] [{HELP,browser-install,collab,collaboration,guida,help,import,inbox,init,inspect,parse-component,render-archetipo,render-archetipo-beta,render-documentazione,render-index,render-page,render-root-index,render-team,render-team-pages,resolve-page,sync-translations,update,validate-family,validate-frontmatter,validate-page,validate-pages,validate-site}]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |

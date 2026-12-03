@@ -97,6 +97,13 @@ def default_value(command, action):
     return f'`{action.default}`'
 
 
+def usage_line(parser):
+    # argparse changes line wrapping between Python versions (notably 3.13's
+    # subcommand ellipsis). Keep all syntax tokens but store a single line so
+    # the reference does not depend on the interpreter used to generate it.
+    return ' '.join(parser.format_usage().strip().removeprefix('usage: ').split())
+
+
 def generate():
     entries = list(command_tree(build_parser()))
     lines = ['## Riferimento completo della CLI', '',
@@ -117,7 +124,7 @@ def generate():
         lines += ['', f'### {parser.prog if path else "Opzioni globali"}', '']
         if description:
             lines += [description + '.', '']
-        lines += ['```text', parser.format_usage().strip().removeprefix('usage: '), '```', '']
+        lines += ['```text', usage_line(parser), '```', '']
         actions = [action for action in parser._actions if action.dest not in {'help', 'func'}
                    and not isinstance(action, argparse._SubParsersAction) and action.help != argparse.SUPPRESS]
         if actions:
