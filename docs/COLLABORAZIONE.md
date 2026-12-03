@@ -118,8 +118,11 @@ websmith collaboration share --message "Aggiornata la pagina contatti"
 
 `status` controlla; `sync` riceve; `share` invia il lavoro e integra gli aggiornamenti
 compatibili degli altri. Le anteprime non cambiano i sorgenti e non inviano dati;
-aggiornano la cache Git interna. Prima di applicare o inviare vengono controllati
-manifest e pagine della versione combinata. L'anteprima HTML si genera con composer.
+aggiornano la cache Git interna. Prima di applicare o inviare viene controllata
+la configurazione della versione combinata. `share`, `sync` e `open` non validano
+frontmatter e pagine: anche le bozze e i contenuti incompleti possono essere
+condivisi. La validazione dei contenuti si esegue esplicitamente con
+`validate-frontmatter` e `validate-pages`; l'anteprima HTML si genera con composer.
 
 La condivisione include le regole specifiche del sito nei file `.local.md` della cartella `local-skills/`.
 Include anche la cartella di output indicata nel manifest (`paths.output`, normalmente

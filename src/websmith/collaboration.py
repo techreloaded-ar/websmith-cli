@@ -1,10 +1,9 @@
 """Guided Git sharing, using isolated snapshots rather than the user's Git index."""
 from __future__ import annotations
 
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
-import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -34,16 +33,47 @@ class CollaborationError(ValueError):
     pass
 
 
+def git_diagnostic(stderr):
+    """Keep Git's explanation useful without echoing credentials from URLs/helpers."""
+    detail = stderr.decode('utf-8', 'replace')
+    # Remote/helper URLs can contain passwords, tokens in paths or query strings.
+    detail = re.sub(r'(?:https?|ssh)://[^\s\'"<>]+',
+                    lambda match: match.group().split('://', 1)[0] + '://[indirizzo oscurato]', detail)
+    detail = re.sub(r'\b(?:github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+)\b', '[credenziale oscurata]', detail)
+    lines = []
+    for line in detail.splitlines():
+        # A helper can echo a command containing arbitrary credentials. Do not
+        # try to infer the boundaries of secrets in those lines.
+        if re.search(r'(?i)authorization|credential|password|passwd|token|secret', line):
+            line = '[dettaglio con possibili credenziali oscurato]'
+        line = ''.join(char for char in line if char.isprintable()).strip()
+        if line:
+            lines.append(line[:500])
+    return '\n'.join(lines[:8])
+
+
 class GitError(CollaborationError):
-    def __init__(self, result):
+    def __init__(self, result, action=None):
         self.result = result
         detail = result.stderr.decode('utf-8', 'replace').lower()
-        if any(word in detail for word in ('authentication', 'permission denied', 'could not read username', 'repository not found')):
+        if any(word in detail for word in ('authentication', 'permission denied', 'could not read username',
+                                           'could not read password', 'repository not found', 'access denied',
+                                           'write access', 'error: 403')):
             message = 'Accesso alla condivisione non riuscito. Verificare account, autorizzazioni e accesso Git sul computer.'
-        elif 'rejected' in detail or 'non-fast-forward' in detail:
+        elif any(word in detail for word in ('non-fast-forward', '(fetch first)', '(stale info)')):
             message = 'La versione condivisa è cambiata durante l’invio. Il lavoro locale è conservato: ripetere la condivisione per integrare gli aggiornamenti.'
+        elif any(word in detail for word in ('could not resolve', 'failed to connect', 'connection refused',
+                                             'network is unreachable', 'timed out')):
+            message = 'La condivisione non è raggiungibile. Verificare connessione, DNS e indirizzo del repository; il lavoro locale è conservato.'
+        elif 'rejected' in detail:
+            message = 'Il server ha rifiutato l’invio. Verificare il dettaglio Git e le regole del repository; il lavoro locale è conservato.'
         else:
-            message = 'Operazione Git non riuscita. Verificare la connessione e l’indirizzo della condivisione; il lavoro locale è conservato.'
+            message = 'Operazione Git non riuscita; il lavoro locale è conservato.'
+        operation = f' «{action}»' if action else ''
+        message += f'\nOperazione Git{operation}: codice {result.returncode}.'
+        diagnostic = git_diagnostic(result.stderr)
+        if diagnostic:
+            message += '\nDettaglio Git:\n' + diagnostic
         super().__init__(message)
 
 
@@ -64,7 +94,7 @@ def git(*args, repo=None, data=None, env=None, check=True):
     except subprocess.TimeoutExpired:
         raise CollaborationError('La condivisione non risponde. Riprovare dopo aver verificato connessione e accesso Git.') from None
     if check and result.returncode:
-        raise GitError(result)
+        raise GitError(result, action=str(args[0]) if args else None)
     return result
 
 
@@ -368,7 +398,8 @@ def combine(base, local, shared, resolutions):
 
 
 def validate_snapshot(files, site_id):
-    from .engine import validate_site_manifest, command_validate_frontmatter, command_validate_pages
+    """Check site configuration; unfinished content is valid to collaborate on."""
+    from .engine import validate_site_manifest
     with tempfile.TemporaryDirectory(prefix='websmith-check-') as folder:
         root = Path(folder).resolve()
         for name, content in files.items():
@@ -378,17 +409,10 @@ def validate_snapshot(files, site_id):
         data, errors = validate_site_manifest(str(root))
         if not errors and data['site']['id'] != site_id:
             errors.append('L’identificativo del sito non corrisponde alla condivisione scelta.')
-        if not errors:
-            for command, options in [(command_validate_frontmatter, {}), (command_validate_pages, {'lang': 'all'})]:
-                output = io.StringIO()
-                with redirect_stdout(output):
-                    result = command(SimpleNamespace(site=str(root), **options))
-                if result:
-                    errors.append(output.getvalue())
         if errors:
             # Temp paths are implementation details, not helpful to the editor.
             readable = '\n'.join(str(error).replace(str(root) + '/', '') for error in errors[:20])
-            raise CollaborationError('Il sito richiede alcune correzioni prima di procedere:\n' + readable)
+            raise CollaborationError('La configurazione del sito richiede alcune correzioni prima di procedere:\n' + readable)
 
 
 def site_root(args):

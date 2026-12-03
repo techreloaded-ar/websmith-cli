@@ -115,8 +115,12 @@ cartella nel proprio agente.
 
 `status` confronta il lavoro locale, l'ultima versione ricevuta e la versione
 condivisa corrente. `sync` riceve le modifiche compatibili conservando quelle
-locali, senza inviarle. `share` integra gli aggiornamenti compatibili, valida il
-risultato e invia il lavoro. Gli invii concorrenti non vengono forzati: se il
+locali, senza inviarle. `share` integra gli aggiornamenti compatibili, controlla
+la configurazione del sito e invia il lavoro. `share`, `sync` e `open` consentono
+di scambiare anche contenuti in lavorazione: non eseguono la validazione del
+frontmatter o delle pagine. Per controllare i contenuti usare esplicitamente
+`validate-frontmatter` e `validate-pages` nel flusso di composizione.
+Gli invii concorrenti non vengono forzati: se il
 repository cambia durante l'invio, occorre ripetere l'operazione.
 
 `sync --dry-run` e `share --dry-run` mostrano il risultato senza cambiare sorgenti,
@@ -147,7 +151,8 @@ websmith collaboration sync
 `--use shared` sceglie invece la versione condivisa. Per combinarle, modificare
 prima il file locale con il contenuto concordato, poi registrare `--use local`.
 La scelta vale solo per le impronte delle tre versioni confrontate: se una cambia,
-Websmith richiede un nuovo confronto. La validazione tecnica resta obbligatoria.
+Websmith richiede un nuovo confronto. Restano obbligatori i controlli sulla
+configurazione del sito e sui percorsi consentiti alla condivisione.
 
 ## Sorgenti condivise e dati personali
 

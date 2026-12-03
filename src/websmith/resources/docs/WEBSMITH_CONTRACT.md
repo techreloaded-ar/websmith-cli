@@ -191,7 +191,7 @@ site and the catalog. Registration changes only sites.json. Repository permissio
 cover all sites; the internal Git cache may contain objects from the whole repo. Each working copy owns a private
 bare repository and a last-synchronized commit in `.websmith/collaboration/`.
 They do not alter an existing user Git index, branch, or staging area. `status`
-compares, `sync` receives, and `share` validates and pushes without force. A
+compares, `sync` receives, and `share` checks site configuration and pushes without force. A
 concurrent remote update rejects the push. Overlaps preserve working files and
 store comparison copies; explicit resolutions bind to the base/local/shared
 content hashes and expire if any changes. Source application backs up original
@@ -199,7 +199,11 @@ bytes and restores files and state after a write failure. Collaboration previews
 may refresh the internal Git cache but do not alter sources or push. Site-local
 rule overrides and the manifest's paths.output directory (normally web/, including
 generated HTML, CSS and assets) are shared by share, open and sync. Sharing does
-not render pages; it transfers existing output. Machine state and private paths
+not render pages; it transfers existing output. `share`, `sync` and `open` do not
+run frontmatter or page validation: drafts and unfinished pages can be shared.
+Content validation is explicit through `validate-frontmatter` and `validate-pages`.
+Manifest validation, site identity, allowed paths and conflict checks still apply.
+Machine state and private paths
 are excluded. Remote files outside the declared selection remain
 untouched. Git transport uses system credentials and requires a prepared Git
 installation. No hosting operation is performed, but provider hooks and automation

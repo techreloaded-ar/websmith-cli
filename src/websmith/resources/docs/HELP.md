@@ -136,6 +136,10 @@ La condivisione comprende sorgenti e cartella di output del manifest
 (`paths.output`, normalmente `web/`), con HTML, CSS e asset generati.
 `open` e `sync` ricevono anche l'output; `share` invia i file già presenti.
 Generare le pagine prima di condividerle per inviare HTML aggiornato.
+`share`, `sync` e `open` consentono anche contenuti in lavorazione, senza validare
+frontmatter e pagine. Per verificarli usare `validate-frontmatter` e
+`validate-pages`. Restano i controlli sulla configurazione del sito, sui percorsi
+condivisibili e sui conflitti.
 `sync` e `share` accettano `--dry-run`: confrontano senza cambiare sorgenti o
 inviare modifiche, aggiornando solo la cache Git interna. Gli aggiornamenti
 compatibili sono combinati; le sovrapposizioni conservano i file e richiedono

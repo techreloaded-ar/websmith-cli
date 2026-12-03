@@ -275,10 +275,46 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual((self.marta / 'public/index.html').read_bytes(), b'<html>Custom output</html>')
         self.assertFalse((self.marta / 'public/.env').exists())
 
-    def test_validation_blocks_invalid_content_before_upload(self):
-        before = self.head()
+    def test_unfinished_content_can_be_previewed_shared_received_and_opened(self):
+        from websmith.engine import command_validate_frontmatter, command_validate_pages
+
         source = self.marta / self.page
-        source.write_text(source.read_text(encoding='utf-8').replace('slug: home\n', ''), encoding='utf-8')
+        source.write_text(source.read_text(encoding='utf-8').replace('slug: home\n', '') +
+                          '\n<!-- component: unfinished -->\nWork in progress.\n<!-- /component -->\n', encoding='utf-8')
+        draft = 'contents/it/stories/intervista-giovanni-puliti.md'
+        (self.marta / draft).parent.mkdir(parents=True, exist_ok=True)
+        (self.marta / draft).write_text('# Intervista in lavorazione\n\nAppunti senza frontmatter.\n', encoding='utf-8')
+        expected = {name: (self.marta / name).read_bytes() for name in (self.page, draft)}
+        before = self.head()
+        state = (self.marta / c.STATE).read_bytes()
+        output = self.ok('share', self.marta, dry_run=True)
+        self.assertIn(draft, output)
+        self.assertEqual(before, self.head())
+        self.assertEqual(state, (self.marta / c.STATE).read_bytes())
+        self.ok('share', self.marta)
+        for name, content in expected.items():
+            self.assertEqual(c.git('show', 'refs/heads/main:sites/miosito/' + name,
+                                   repo=self.remote).stdout, content)
+        before = self.working_files(self.giovanni)
+        self.ok('sync', self.giovanni, dry_run=True)
+        self.assertEqual(before, self.working_files(self.giovanni))
+        self.ok('sync', self.giovanni)
+        destination = self.root / 'unfinished site'
+        self.ok('open', config=self.config_m, destination=destination)
+        for root in (self.marta, self.giovanni, destination):
+            for name, content in expected.items():
+                self.assertEqual((root / name).read_bytes(), content)
+        # Collaboration does not disable explicit content validation.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertNotEqual(command_validate_frontmatter(SimpleNamespace(site=str(destination))), 0)
+            self.assertNotEqual(command_validate_pages(SimpleNamespace(site=str(destination), lang='all')), 0)
+
+    def test_validation_blocks_invalid_manifest_before_upload(self):
+        before = self.head()
+        source = self.marta / c.MANIFEST
+        data = yaml.safe_load(source.read_bytes())
+        del data['site']['name']
+        source.write_text(yaml.safe_dump(data), encoding='utf-8')
         content = source.read_bytes()
         state = (self.marta / c.STATE).read_bytes()
         result, output = self.invoke('share', self.marta)
@@ -426,6 +462,48 @@ class CollaborationTests(unittest.TestCase):
 
 
 class CollaborationInputTests(unittest.TestCase):
+    def test_git_failure_reports_operation_and_original_cause(self):
+        result = subprocess.CompletedProcess(['git', 'push'], 128, b'',
+                                             b'error: RPC failed; HTTP 400 curl 22\nfatal: the remote end hung up unexpectedly\n')
+        with patch.object(c.subprocess, 'run', return_value=result):
+            with self.assertRaises(c.GitError) as caught:
+                c.git('push', 'https://example.test/team/sites.git', 'HEAD:refs/heads/main')
+        message = str(caught.exception)
+        self.assertIn('«push»: codice 128', message)
+        self.assertIn('RPC failed; HTTP 400', message)
+        self.assertIn('remote end hung up unexpectedly', message)
+        self.assertIn('lavoro locale è conservato', message)
+
+    def test_git_rejections_distinguish_concurrent_changes_from_server_rules(self):
+        for reason, expected in (
+            ('! [rejected] main -> main (fetch first)', 'è cambiata'),
+            ('! [rejected] main -> main (non-fast-forward)', 'è cambiata'),
+            ('! [remote rejected] main -> main (protected branch hook declined)', 'server ha rifiutato'),
+            ('remote: File media/large.zip exceeds the file size limit\n! [remote rejected] main -> main (pre-receive hook declined)', 'server ha rifiutato'),
+            ('fatal: Could not resolve host: github.com', 'non è raggiungibile'),
+            ('remote: Write access to repository not granted.', 'Accesso alla condivisione non riuscito'),
+        ):
+            with self.subTest(reason=reason):
+                result = subprocess.CompletedProcess(['git', 'push'], 1, b'', reason.encode())
+                self.assertIn(expected, str(c.GitError(result)))
+
+    def test_git_diagnostics_hide_credentials_and_limit_output(self):
+        stderr = (b"fatal: unable to access 'https://user:my-password@example.test/private-token/repo?key=hidden': HTTP 400\n"
+                  b'Authorization: Bearer bearer-value\n'
+                  b'credential helper failed: inline-sensitive-value\n'
+                  b'password=another-sensitive-value\n'
+                  b'ghp_abcdefghijklmnopqrstuvwxyz\n'
+                  b'github_pat_abcdefghijklmnopqrstuvwxyz\n'
+                  b'error: RPC failed\n')
+        result = subprocess.CompletedProcess(['git', 'push'], 128, b'', stderr)
+        message = str(c.GitError(result))
+        for value in ('my-password', 'private-token', 'hidden', 'bearer-value', 'inline-sensitive-value',
+                      'another-sensitive-value', 'ghp_abcdefghijklmnopqrstuvwxyz', 'github_pat_abcdefghijklmnopqrstuvwxyz'):
+            self.assertNotIn(value, message)
+        self.assertIn('HTTP 400', message)
+        self.assertIn('RPC failed', message)
+        self.assertLessEqual(len(c.git_diagnostic(b'x' * 10_000 + b'\nline' * 100)), 8 * 501)
+
     def test_site_paths_cannot_overlap_or_escape_their_site(self):
         self.assertEqual(c.site_directory('miosito'), 'sites/miosito')
         for path in ('sites/altro', 'sites', '../outside', '/outside', 'sites/miosito/child', ''):
