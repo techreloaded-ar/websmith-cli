@@ -214,5 +214,5 @@ def author_identity(args, config):
                     raise c.CollaborationError('Preparazione interrotta. Nessun sito esistente è stato modificato.') from None
     if not all(values.values()):
         raise c.CollaborationError('Per preparare il sito serve sapere come firmare le modifiche: '
-                                   'dimmi nome ed email. L’agente può poi ripetere l’apertura con le opzioni --name e --email.')
+                                   'dimmi nome ed email. L’agente può poi ripetere «get» con le opzioni --name e --email.')
     return c.identity(SimpleNamespace(**values))

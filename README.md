@@ -56,7 +56,7 @@ Da `0.1.0a13`, il primo accesso è guidato: si può chiedere a Codex «Usa Websm
 per aprire miosito.it». Il catalogo predefinito è nel file
 `src/websmith/resources/config/collaboration.json`, distribuito anche nel
 programma: `https://github.com/techreloaded-ar/websmith-sites.git`, ramo `main`.
-Una configurazione personale esistente viene mantenuta. `open` e `list` provano
+Una configurazione personale esistente viene mantenuta. `get` e `list` provano
 l'accesso disponibile; se il catalogo GitHub HTTPS richiede autenticazione,
 Websmith prepara GitHub CLI quando manca, apre il browser e riprende dopo
 l'autorizzazione. L'utente deve avere i permessi sul repository del gruppo.
@@ -71,19 +71,33 @@ si completano nel browser anche quando il comando è avviato dall'agente.
 
 ```bash
 websmith collaboration list
-websmith collaboration open miosito.it --destination ./miosito
+websmith collaboration get techreloaded
 websmith collaboration status
-websmith collaboration sync
-websmith collaboration share --message "Aggiornata la pagina contatti"
+websmith collaboration get
+websmith collaboration put --message "Aggiornata la pagina contatti"
 ```
 
-Configurare prima il catalogo e la propria identità. `status` controlla, `sync`
-riceve e `share` condivide; le modifiche sovrapposte richiedono una scelta guidata
+Eseguire `get` nella cartella locale in cui lavorare: scarica direttamente qui,
+senza creare sottocartelle o chiedere una destinazione. Accetta l'identificativo
+mostrato da `list` oppure il dominio, senza schema. Senza argomento,
+`get` riceve gli aggiornamenti del sito già collegato; al primo utilizzo mostra
+il catalogo per scegliere il sito (in uso non interattivo, ripetere con il suo
+identificativo). I file esistenti sono conservati: le sovrapposizioni richiedono
+una scelta con `resolve` prima di applicare il download. Un sito diverso da quello
+già collegato viene rifiutato. Non occorre eseguire `init`, `connect` o `register`
+dopo il download. `get --dry-run` mostra le differenze senza collegare la cartella.
+
+Con il profilo predefinito `configure` non serve prima di `list` e `get`;
+`get` raccoglie l'identità se manca. Per collegare un sito locale esistente,
+configurare prima il catalogo e la propria identità. `status` controlla, `get`
+riceve e `put` condivide; le modifiche sovrapposte richiedono una scelta guidata
 prima di cambiare i sorgenti o inviare dati. La configurazione dei siti non viene
 trasferita implicitamente ad altri repository e l'eventuale Git usato direttamente
 dal sito mantiene ramo e staging. `websmith update` aggiorna programma e istruzioni;
-`collaboration sync` aggiorna invece il lavoro condiviso.
+`collaboration get` aggiorna invece il lavoro condiviso.
 
+L'[elenco completo di azioni e opzioni](docs/COLLABORAZIONE.md#azioni-e-opzioni-di-collaboration)
+riporta la sintassi attuale, compresa la forma abbreviata `websmith collab`.
 La [guida per Giovanni e Marta](docs/COLLABORAZIONE.md) descrive preparazione,
 accessi, primo uso e limiti. Nessun comando contatta l'hosting; eventuali
 pubblicazioni attivate dal repository dipendono dalle automazioni del gruppo.

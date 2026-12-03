@@ -8,16 +8,16 @@
 
 ## Preparazione del gruppo
 
-Dalla versione 0.1.0a13, `open` e `list` gestiscono il primo accesso. La
+Dalla versione 0.1.0a13, `get` e `list` gestiscono il primo accesso. La
 configurazione predefinita è distribuita nel file del programma
 `resources/config/collaboration.json`: contiene versione, URL di `websmith-sites`
 e ramo, senza identità personali o credenziali. Il profilo corrente usa
 `https://github.com/techreloaded-ar/websmith-sites.git`, ramo `main`.
 Una configurazione personale esistente prevale sempre. Per un altro gruppo
-si può passare `collaboration --team-config PROFILO.json open miosito.it`,
+si può passare `collaboration --team-config PROFILO.json get miosito.it`,
 oppure impostare `WEBSMITH_TEAM_CONFIG`; il formato è lo stesso del profilo base.
 
-L'utente può chiedere all'agente «Voglio lavorare su miosito.it». `open` tenta
+L'utente può chiedere all'agente «Voglio lavorare su miosito.it». `get` tenta
 l'accesso Git già disponibile. Se il catalogo HTTPS su github.com richiede
 autenticazione, riusa GitHub CLI o ne prepara una copia locale con pacchetto e
 checksum ufficiali, quindi apre il login nel browser. Il codice temporaneo e il
@@ -31,19 +31,20 @@ privilegi di amministrazione; la copia locale è nella cache personale di
 Websmith. Le credenziali sono gestite da GitHub CLI. Il suo helper viene
 configurato solo nei repository Git interni di Websmith, senza modificare
 la configurazione Git globale, né aggiungere credenziali nei siti.
-`--no-login` su `open` e `list` disabilita login e preparazione automatica di gh.
+`--no-login` su `get` e `list` disabilita login e preparazione automatica di gh.
 
 Nome ed email vengono riutilizzati dalla configurazione personale o da Git.
-Se mancano, l'agente li raccoglie in chat e ripete `open` con `--name` e `--email`;
+Se mancano, l'agente li raccoglie in chat e ripete `get` con `--name` e `--email`;
 nel Terminale interattivo il comando può chiederli direttamente. Dopo l'apertura
 riuscita sono conservati per gli utilizzi successivi. `list` non richiede questi
-dati. Una destinazione già esistente non viene sovrascritta.
+dati. I file locali esistenti vengono conservati e le sovrapposizioni richiedono
+una scelta esplicita.
 
 Per il primo accesso dal Terminale, quando necessario:
 
 ```bash
 websmith collaboration list
-websmith collaboration open miosito.it --name "Marta" --email marta@example.test
+websmith collaboration get miosito.it --name "Marta" --email marta@example.test
 ```
 
 La configurazione esplicita descritta sotto resta disponibile per altri provider
@@ -86,7 +87,7 @@ sito locale al repository comune e ne condivide la prima versione:
 
 ```bash
 websmith --site-root CARTELLA collaboration connect
-websmith --site-root CARTELLA collaboration share --message "Prima versione condivisa"
+websmith --site-root CARTELLA collaboration put --message "Prima versione condivisa"
 websmith --site-root CARTELLA collaboration register
 ```
 
@@ -95,36 +96,45 @@ non invia contenuti e non sostituisce un collegamento già presente.
 `register` invia al catalogo la voce del sito; una voce diversa con lo stesso
 identificativo viene segnalata senza sostituirla. Un catalogo esistente deve
 contenere un JSON `{"version": 1, "sites": [...]}`. Ogni voce ha `id`, `name`,
-`remote`, `branch` e, facoltativamente, `url`.
+`path: sites/IDENTIFICATIVO` e, facoltativamente, `url`.
 
 ## Lavoro quotidiano
 
 ```bash
 websmith collaboration list
-websmith collaboration open miosito --destination CARTELLA-NUOVA
+websmith collaboration get miosito
 websmith collaboration status
-websmith collaboration sync
-websmith collaboration share --message "Aggiornata la pagina contatti"
+websmith collaboration get
+websmith collaboration put --message "Aggiornata la pagina contatti"
 ```
 
-`open` accetta l'identificativo o il dominio del sito. La destinazione deve essere
-nuova: una cartella esistente non viene sovrascritta. Il sito viene verificato e
-inizializzato per Codex; `--agent claude` o `--agent none` sceglie un altro profilo.
-`--offline` riguarda solo le istruzioni Websmith già scaricate: la copia del sito
-richiede comunque l'accesso alla condivisione Git. Dopo l'apertura usare la nuova
-cartella nel proprio agente.
+`get [SITO]` usa sempre la cartella corrente come radice del sito, senza chiedere
+una destinazione né creare sottocartelle. Accetta l'identificativo o il dominio.
+Senza argomento aggiorna il sito collegato; al primo utilizzo elenca il catalogo
+per scegliere il sito. Senza terminale interattivo l'agente raccoglie la scelta
+e ripete `get IDENTIFICATIVO`. Non scegliere un sito arbitrariamente.
+Un sito diverso da quello già collegato viene rifiutato: usare un'altra cartella.
+
+I file locali sono conservati. Al primo download, file diversi sullo stesso
+percorso diventano conflitti: confrontare le copie, raccogliere la scelta e usare
+`resolve`, poi `get`. Il collegamento permette di completare la risoluzione
+anche senza manifest locale. I file estranei ai percorsi condivisi restano locali.
+Il sito viene inizializzato per Codex; `--agent claude` o `--agent none` sceglie
+un altro profilo. `--offline` riguarda solo le istruzioni già disponibili: la
+copia del sito richiede comunque l'accesso Git. `get --dry-run` funziona anche
+al primo download senza salvare il collegamento o le scelte.
 
 `status` confronta il lavoro locale, l'ultima versione ricevuta e la versione
-condivisa corrente. `sync` riceve le modifiche compatibili conservando quelle
-locali, senza inviarle. `share` integra gli aggiornamenti compatibili, controlla
-la configurazione del sito e invia il lavoro. `share`, `sync` e `open` consentono
+condivisa corrente. `get` riceve le modifiche compatibili conservando quelle
+locali, senza inviarle. `put` integra gli aggiornamenti compatibili, controlla
+la configurazione del sito e invia il lavoro. `put` e `get` consentono
 di scambiare anche contenuti in lavorazione: non eseguono la validazione del
 frontmatter o delle pagine. Per controllare i contenuti usare esplicitamente
 `validate-frontmatter` e `validate-pages` nel flusso di composizione.
 Gli invii concorrenti non vengono forzati: se il
 repository cambia durante l'invio, occorre ripetere l'operazione.
 
-`sync --dry-run` e `share --dry-run` mostrano il risultato senza cambiare sorgenti,
+`get --dry-run` e `put --dry-run` mostrano il risultato senza cambiare sorgenti,
 scelte salvate o versione condivisa. Il confronto aggiorna la sola cache Git
 interna. La verifica non garantisce che il repository resti invariato dopo il
 controllo: ogni esecuzione ricontrolla la versione corrente.
@@ -132,7 +142,7 @@ controllo: ogni esecuzione ricontrolla la versione corrente.
 ## Errori durante l'invio
 
 Da Websmith 0.1.0a14, in caso di `RPC failed; HTTP 400` durante un push HTTPS,
-`share` e `register` ritentano automaticamente una sola volta lo stesso commit
+`put` e `register` ritentano automaticamente una sola volta lo stesso commit
 con `http.postBuffer=268435456` (256 MiB). L'impostazione vale solo per quel
 processo Git: non modificare la configurazione globale per risolvere questo caso.
 Il buffer maggiore permette di evitare il trasferimento HTTP a blocchi per gli
@@ -163,7 +173,7 @@ Dopo la scelta esplicita dell'utente:
 
 ```bash
 websmith collaboration resolve PERCORSO-FILE --use local
-websmith collaboration sync
+websmith collaboration get
 ```
 
 `--use shared` sceglie invece la versione condivisa. Per combinarle, modificare
@@ -179,7 +189,7 @@ CSS, media, guide di composizione, `AGENTS.md`, `CLAUDE.md`, gli script specific
 del sito in `.websmith/scripts/` e le personalizzazioni in `local-skills/`.
 È condivisa anche la cartella di output dichiarata in `paths.output` nel manifest,
 normalmente `web/`, con HTML, CSS e asset generati. Nel repository comune si trova
-in `sites/<site.id>/web/` e viene ricevuta anche con `open` e `sync`.
+in `sites/<site.id>/web/` e viene ricevuta anche con `get`.
 Il manifest può essere in `.websmith/websmith.yaml` oppure nella radice nel
 formato precedente. Gli altri metadati di `.websmith/` restano locali.
 Le personalizzazioni in `local-skills/` esprimono le regole del sito condivise dal gruppo; non sono preferenze personali del computer.
@@ -202,7 +212,7 @@ simultanee sulla stessa cartella; non cancellare il blocco mentre una è in cors
 
 ## Condivisione e pubblicazione
 
-`share` condivide i sorgenti e l'output già presente con i colleghi, senza rigenerare
+`put` condivide i sorgenti e l'output già presente con i colleghi, senza rigenerare
 le pagine. Per condividere HTML aggiornato, generarlo prima con composer.
 Il comando non esegue operazioni sull'hosting.
 Il responsabile deve verificare eventuali automazioni già collegate al repository:

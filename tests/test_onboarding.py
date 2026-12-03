@@ -27,7 +27,7 @@ class OnboardingTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.repo = self.root / 'repository.git'
         self.args = SimpleNamespace(config=self.root / 'personal.json', team_config=None,
-                                    collaboration_action='open', name=None, email=None, no_login=False)
+                                    collaboration_action='get', name=None, email=None, no_login=False)
         self.config = dict(version=1, catalog='https://github.com/example/sites.git', branch='main')
 
     def test_default_catalog_is_distributed_as_configuration(self):
@@ -152,11 +152,15 @@ class OnboardingTests(unittest.TestCase):
         profile.write_bytes(c.encoded(self.config))
         self.args.team_config = profile
         self.args.site_id = 'miosito.it'
-        self.args.destination = self.root / 'new site'
+        site = self.root / 'new site'
+        site.mkdir()
+        self.args.site_root = site
+        self.args.dry_run = False
         with patch.object(o, 'ensure_access', side_effect=c.CollaborationError('Accesso interrotto')), \
              contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(c.command_collaboration(self.args), 2)
-        self.assertFalse(self.args.destination.exists())
+        self.assertFalse((site / c.MANIFEST).exists())
+        self.assertFalse((site / c.STATE).exists())
         self.assertFalse(self.args.config.exists())
 
     def test_helper_only_changes_websmith_repository_configuration(self):
@@ -176,12 +180,6 @@ class OnboardingTests(unittest.TestCase):
             self.assertEqual(o.author_identity(self.args, self.config), dict(name='Marta', email='marta@example.test'))
             git.assert_not_called()
 
-    def test_explicit_existing_destination_is_rejected_before_login(self):
-        self.args.destination = self.root
-        with patch.object(c, 'catalog') as catalog:
-            with self.assertRaisesRegex(c.CollaborationError, 'esiste'):
-                c.open_site(self.args)
-            catalog.assert_not_called()
 
 
 class GithubCliDownloadTests(unittest.TestCase):

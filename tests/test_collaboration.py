@@ -41,14 +41,15 @@ class CollaborationTests(unittest.TestCase):
         for config, name in [(self.config_g, 'Giovanni'), (self.config_m, 'Marta')]:
             self.ok('configure', config=config, catalog=str(self.catalog), name=name, email=name.lower() + '@example.test')
         self.ok('connect', self.giovanni)
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         self.ok('register', self.giovanni)
-        self.ok('open', config=self.config_m, site_id='miosito.it', destination=self.marta)
+        self.marta.mkdir()
+        self.ok('get', self.marta, config=self.config_m, site_id='miosito.it')
 
     def invoke(self, action, root=None, **options):
         values = dict(collaboration_action=action, site_root=root, config=self.config_g,
                       branch='main', name=None, email=None, remote=None, catalog=None,
-                      site_id='miosito', destination=None, agent='codex', offline=True,
+                      site_id=None, agent='codex', offline=True,
                       dry_run=False, message=None)
         values.update(options)
         output = io.StringIO()
@@ -82,24 +83,23 @@ class CollaborationTests(unittest.TestCase):
     def conflict(self):
         self.edit(self.giovanni, 'Riga 5.', 'Testo di Giovanni.')
         self.edit(self.marta, 'Riga 5.', 'Testo di Marta.')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
 
-    def test_catalog_open_cli_and_noop_sharing(self):
+    def test_catalog_get_cli_and_noop_sharing(self):
         output = self.ok_cli(self.root, 'collaboration', '--config', self.config_m, 'list')
         self.assertIn('miosito', output)
         self.assertIn('miosito.it', output)
         self.assertEqual((self.marta / 'local-skills/TONE_OF_VOICE.local.md').read_text(encoding='utf-8'), 'Voce comune del gruppo.\n')
         self.assertTrue((self.marta / '.agents/skills/collaboration/SKILL.md').is_file())
         before = self.head()
-        self.ok('share', self.marta)
+        self.ok('put', self.marta)
         self.assertEqual(before, self.head())
         self.assertIn('allineata', self.ok('status', self.marta))
         before = self.working_files(self.marta)
-        result, _ = self.invoke('open', config=self.config_m, destination=self.marta)
-        self.assertEqual(result, 2)
+        self.ok('get', self.marta, config=self.config_m)
         self.assertEqual(before, self.working_files(self.marta))
 
-    def test_first_open_configures_a_new_colleague_from_the_team_profile(self):
+    def test_first_get_configures_a_new_colleague_from_the_team_profile(self):
         profile = self.root / 'team.json'
         profile.write_bytes(c.encoded(dict(version=1, catalog=str(self.catalog), branch='main')))
         personal = self.root / 'new-colleague.json'
@@ -107,8 +107,9 @@ class CollaborationTests(unittest.TestCase):
         self.ok_cli(self.root, 'collaboration', '--config', personal, '--team-config', profile,
                     'list')
         self.assertFalse(personal.exists())  # Listing sites does not require an author's identity.
-        self.ok_cli(self.root, 'collaboration', '--config', personal, '--team-config', profile,
-                    'open', 'miosito.it', '--destination', destination, '--offline',
+        destination.mkdir()
+        self.ok_cli(destination, 'collaboration', '--config', personal, '--team-config', profile,
+                    'get', 'miosito.it', '--offline',
                     '--name', 'Nuova collega', '--email', 'collega@example.test')
         self.assertEqual((destination / self.page).read_bytes(), (self.giovanni / self.page).read_bytes())
         config = json.loads(personal.read_text())
@@ -117,20 +118,182 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(c.state_for(destination)['identity'], config['identity'])
         before = personal.read_bytes()
         profile.unlink()
-        self.ok_cli(self.root, 'collaboration', '--config', personal, 'open', 'miosito.it',
-                    '--destination', self.root / 'another copy', '--offline')
+        another = self.root / 'another copy'
+        another.mkdir()
+        self.ok_cli(another, 'collaboration', '--config', personal, 'get', 'miosito.it', '--offline')
         self.assertEqual(personal.read_bytes(), before)
+
+    def test_get_uses_current_directory_for_first_download_and_updates(self):
+        root = self.root / 'current directory'
+        root.mkdir()
+        (root / 'notes.txt').write_bytes(b'Local notes')
+        output = self.ok_cli(root, 'collaboration', '--config', self.config_m,
+                             'get', 'miosito', '--offline')
+        self.assertIn('Aggiornamenti ricevuti', output)
+        self.assertEqual(c.state_for(root)['site_id'], 'miosito')
+        self.assertFalse((root / 'miosito').exists())
+        self.assertEqual((root / 'notes.txt').read_bytes(), b'Local notes')
+        self.edit(self.giovanni, 'Riga 3.', 'Aggiornamento ricevuto con get.')
+        self.ok('put', self.giovanni)
+        self.ok_cli(root, 'collaboration', '--config', self.config_m, 'get')
+        self.assertIn('Aggiornamento ricevuto con get.', (root / self.page).read_text())
+        self.ok_cli(root, 'collaboration', '--config', self.config_m, 'get', 'miosito.it')
+
+    def test_first_get_catalog_choice_and_noninteractive_listing(self):
+        root = self.root / 'choose site'
+        root.mkdir()
+        with patch.object(c.sys.stdin, 'isatty', return_value=False):
+            result, output = self.invoke('get', root)
+        self.assertEqual(result, 2, output)
+        self.assertIn('miosito', output)
+        self.assertIn('get IDENTIFICATIVO', output)
+        self.assertFalse((root / c.STATE).exists())
+        with patch.object(c.sys.stdin, 'isatty', return_value=True), patch('builtins.input', return_value='1') as question:
+            self.ok('get', root)
+        question.assert_called_once()
+        self.assertEqual(c.state_for(root)['site_id'], 'miosito')
+        self.assertFalse((root / 'miosito').exists())
+
+    def test_first_get_preserves_overlapping_files_until_resolution(self):
+        root = self.root / 'overlapping site'
+        root.mkdir()
+        path = root / self.page
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'Local unfinished draft without frontmatter')
+        (root / 'notes.txt').write_bytes(b'Keep notes')
+        before = self.working_files(root)
+        result, output = self.invoke('get', root, site_id='miosito')
+        self.assertEqual(result, 1, output)
+        self.assertIn(self.page, output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertFalse((root / c.MANIFEST).exists())
+        self.assertIsNone(c.state_for(root)['base'])
+        with patch.object(c.Path, 'cwd', return_value=root):
+            self.ok('resolve', path=self.page, use='local')
+            self.ok('get')
+        self.assertEqual(path.read_bytes(), before[self.page])
+        self.assertTrue((root / c.MANIFEST).is_file())
+        self.assertTrue((root / '.agents/skills/collaboration/SKILL.md').is_file())
+        self.assertEqual((root / 'notes.txt').read_bytes(), b'Keep notes')
+        self.assertNotIn('initializing', c.state_for(root))
+
+    def test_first_get_shared_resolution_backs_up_original(self):
+        root = self.root / 'shared choice'
+        root.mkdir()
+        path = root / self.page
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'Local version')
+        result, _ = self.invoke('get', root, site_id='miosito')
+        self.assertEqual(result, 1)
+        self.ok('resolve', root, path=self.page, use='shared')
+        self.ok('get', root)
+        self.assertEqual(path.read_bytes(), (self.giovanni / self.page).read_bytes())
+        backups = list((root / '.websmith/collaboration/backups').glob('*/files/' + self.page))
+        self.assertTrue(any(p.read_bytes() == b'Local version' for p in backups))
+
+    def test_first_get_dry_run_changes_no_sources_settings_or_connection(self):
+        for conflict in (False, True):
+            with self.subTest(conflict=conflict):
+                root = self.root / ('preview' + str(conflict))
+                root.mkdir()
+                if conflict:
+                    path = root / self.page
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(b'Local draft')
+                before = self.working_files(root)
+                config = self.config_m.read_bytes()
+                head = self.head()
+                result, output = self.invoke('get', root, site_id='miosito', config=self.config_m, dry_run=True)
+                self.assertEqual(result, 1 if conflict else 0, output)
+                self.assertIn(self.page, output)
+                self.assertEqual(before, self.working_files(root))
+                self.assertEqual(config, self.config_m.read_bytes())
+                self.assertEqual(head, self.head())
+                self.assertFalse((root / c.STATE).exists())
+                self.assertFalse((root / '.websmith/project.json').exists())
+                self.assertFalse((root / '.websmith/collaboration/conflicts').exists())
+                if not conflict:
+                    self.ok('get', root, site_id='miosito')
+
+    def test_first_get_does_not_infer_a_parent_site(self):
+        root = self.marta / 'independent'
+        root.mkdir()
+        parent_state = (self.marta / c.STATE).read_bytes()
+        with patch.object(c.Path, 'cwd', return_value=root):
+            self.ok('get', site_id='miosito')
+        self.assertEqual((self.marta / c.STATE).read_bytes(), parent_state)
+        self.assertEqual(c.state_for(root)['site_id'], 'miosito')
+
+    def test_first_get_rejects_an_existing_different_site(self):
+        root = self.root / 'different local site'
+        root.mkdir()
+        self.ok_cli(root, 'init', '--yes', '--id', 'altro', '--offline', '--agent', 'none')
+        before = self.working_files(root)
+        result, output = self.invoke('get', root, site_id='miosito')
+        self.assertEqual(result, 2, output)
+        self.assertIn('altro sito', output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertFalse((root / c.STATE).exists())
+
+    def test_first_get_preserves_existing_machine_files_and_installation_inventory(self):
+        root = self.root / 'existing instructions'
+        root.mkdir()
+        name = '.websmith/AGENTS.md'
+        path = root / name
+        path.parent.mkdir()
+        path.write_bytes(b'Existing machine instructions')
+        self.ok('get', root, site_id='miosito')
+        self.assertEqual(path.read_bytes(), b'Existing machine instructions')
+        inventory = json.loads((root / '.websmith/installed-files.json').read_bytes())
+        self.assertNotIn(name, inventory)
+        self.ok_cli(root, 'update', '--dry-run', '--offline')
+        self.assertEqual(path.read_bytes(), b'Existing machine instructions')
+
+
+    def test_failed_instruction_preparation_preserves_sources_and_can_retry(self):
+        root = self.root / 'failed preparation'
+        root.mkdir()
+        (root / 'notes.txt').write_bytes(b'Keep notes')
+        before = self.working_files(root)
+        with patch('websmith.initialize.command_init', return_value=2):
+            result, output = self.invoke('get', root, site_id='miosito')
+        self.assertEqual(result, 2, output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertFalse((root / c.STATE).exists())
+        self.assertFalse((root / c.REPO).exists())
+        self.ok('get', root, site_id='miosito')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX symlinks')
+    def test_first_get_rejects_symlinks_and_file_directory_obstructions(self):
+        outside = self.root / 'outside'
+        outside.mkdir()
+        for kind in ('symlink', 'file', 'directory'):
+            with self.subTest(kind=kind):
+                root = self.root / kind
+                root.mkdir()
+                if kind == 'symlink':
+                    (root / 'contents').symlink_to(outside, target_is_directory=True)
+                elif kind == 'file':
+                    (root / 'contents').write_bytes(b'Keep local file')
+                else:
+                    (root / self.page).mkdir(parents=True)
+                before = self.working_files(root)
+                result, output = self.invoke('get', root, site_id='miosito')
+                self.assertEqual(result, 2, output)
+                self.assertEqual(before, self.working_files(root))
+                self.assertEqual(list(outside.iterdir()), [])
+                self.assertFalse((root / c.STATE).exists())
 
     def test_legacy_layout_migration_is_shared_and_received(self):
         from test_layout import legacy_layout
         legacy_layout(self.giovanni)
-        self.ok('share', self.giovanni)
-        self.ok('sync', self.marta)
+        self.ok('put', self.giovanni)
+        self.ok('get', self.marta)
         self.assertTrue((self.marta / 'websmith.yaml').is_file())
         self.assertFalse((self.marta / '.websmith/websmith.yaml').exists())
         self.ok_cli(self.giovanni, 'update', '--offline')
-        self.ok('share', self.giovanni)
-        self.ok('sync', self.marta)
+        self.ok('put', self.giovanni)
+        self.ok('get', self.marta)
         self.assertFalse((self.marta / 'websmith.yaml').exists())
         self.assertTrue((self.marta / '.websmith/websmith.yaml').is_file())
         self.assertEqual((self.marta / 'local-skills/TONE_OF_VOICE.local.md').read_text(), 'Voce comune del gruppo.\n')
@@ -148,20 +311,20 @@ class CollaborationTests(unittest.TestCase):
     def test_two_authors_automatic_text_merge_and_dry_run(self):
         self.edit(self.giovanni, 'Riga 2.', 'Giovanni aggiorna l’apertura.')
         self.edit(self.marta, 'Riga 25.', 'Marta aggiorna la chiusura.')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         before = self.working_files(self.marta)
         old_state = (self.marta / c.STATE).read_bytes()
         remote = self.head()
-        self.ok('sync', self.marta, dry_run=True)
+        self.ok('get', self.marta, dry_run=True)
         self.assertEqual(before, self.working_files(self.marta))
         self.assertEqual(old_state, (self.marta / c.STATE).read_bytes())
-        self.ok('sync', self.marta)
+        self.ok('get', self.marta)
         text = (self.marta / self.page).read_text(encoding='utf-8')
         self.assertIn('Giovanni aggiorna l’apertura.', text)
         self.assertIn('Marta aggiorna la chiusura.', text)
         self.assertEqual(remote, self.head())  # Receiving never sends local edits.
-        self.ok('share', self.marta, message='Testo aggiornato insieme')
-        self.ok('sync', self.giovanni)
+        self.ok('put', self.marta, message='Testo aggiornato insieme')
+        self.ok('get', self.giovanni)
         self.assertEqual((self.giovanni / self.page).read_bytes(), (self.marta / self.page).read_bytes())
 
     def test_conflict_preserves_all_sources_and_requires_explicit_choice(self):
@@ -169,7 +332,7 @@ class CollaborationTests(unittest.TestCase):
         before = self.working_files(self.marta)
         state = (self.marta / c.STATE).read_bytes()
         remote = self.head()
-        result, output = self.invoke('share', self.marta)
+        result, output = self.invoke('put', self.marta)
         self.assertEqual(result, 1, output)
         self.assertIn(self.page, output)
         self.assertEqual(before, self.working_files(self.marta))
@@ -180,7 +343,7 @@ class CollaborationTests(unittest.TestCase):
         self.assertIn(b'Testo di Marta.', (versions[0].parent / 'local').read_bytes())
         self.assertIn(b'Testo di Giovanni.', (versions[0].parent / 'shared').read_bytes())
         self.ok('resolve', self.marta, path=self.page, use='shared')
-        self.ok('sync', self.marta)
+        self.ok('get', self.marta)
         self.assertEqual((self.giovanni / self.page).read_bytes(), (self.marta / self.page).read_bytes())
         backups = list((self.marta / '.websmith/collaboration/backups').glob('*/files/' + self.page))
         self.assertTrue(any(b'Testo di Marta.' in path.read_bytes() for path in backups))
@@ -189,21 +352,21 @@ class CollaborationTests(unittest.TestCase):
         self.conflict()
         self.ok('resolve', self.marta, path=self.page, use='local')
         self.edit(self.giovanni, 'Testo di Giovanni.', 'Nuovo testo di Giovanni.')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         before = self.working_files(self.marta)
-        result, _ = self.invoke('sync', self.marta)
+        result, _ = self.invoke('get', self.marta)
         self.assertEqual(result, 1)
         self.assertEqual(before, self.working_files(self.marta))
 
     def test_binary_conflicts_and_deletion_are_handled_without_markers(self):
         (self.giovanni / 'media/shared.bin').unlink()
         (self.marta / 'media/shared.bin').write_bytes(b'Marta\x00binary')
-        self.ok('share', self.giovanni)
-        result, _ = self.invoke('sync', self.marta)
+        self.ok('put', self.giovanni)
+        result, _ = self.invoke('get', self.marta)
         self.assertEqual(result, 1)
         self.assertEqual((self.marta / 'media/shared.bin').read_bytes(), b'Marta\x00binary')
         self.ok('resolve', self.marta, path='media/shared.bin', use='shared')
-        self.ok('sync', self.marta)
+        self.ok('get', self.marta)
         self.assertFalse((self.marta / 'media/shared.bin').exists())
 
     def test_generated_output_is_shared_but_machine_state_and_secrets_are_not(self):
@@ -223,7 +386,7 @@ class CollaborationTests(unittest.TestCase):
         (self.giovanni / 'web/.env.local').write_text('NOT-A-REAL-SECRET', encoding='utf-8')
         (self.giovanni / 'web/private.key').write_text('NOT-A-REAL-KEY', encoding='utf-8')
         (self.giovanni / 'media/new.webp').write_bytes(b'new image')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         tracked = c.git('ls-tree', '-r', '--name-only', 'refs/heads/main', repo=self.remote).stdout.decode()
         self.assertIn('media/new.webp', tracked)
         self.assertNotIn('.env', tracked)
@@ -233,13 +396,14 @@ class CollaborationTests(unittest.TestCase):
             self.assertNotIn(name, tracked)
         for name in output:
             self.assertIn('sites/miosito/' + name, tracked)
-        self.ok('sync', self.marta)
+        self.ok('get', self.marta)
         self.assertEqual((self.marta / 'media/new.webp').read_bytes(), b'new image')
         self.assertFalse((self.marta / 'media/.env.local').exists())
         self.assertFalse((self.marta / 'web/.env.local').exists())
         self.assertFalse((self.marta / 'web/private.key').exists())
         destination = self.root / 'site with output'
-        self.ok('open', config=self.config_m, destination=destination)
+        destination.mkdir()
+        self.ok('get', destination, config=self.config_m, site_id='miosito')
         for root in (self.marta, destination):
             for name, content in output.items():
                 self.assertEqual((root / name).read_bytes(), content)
@@ -248,8 +412,8 @@ class CollaborationTests(unittest.TestCase):
         (self.giovanni / 'web/index.html').write_bytes(b'<html>Updated site</html>')
         (self.giovanni / 'web/images/hero.webp').write_bytes(b'updated\x00image')
         (self.giovanni / 'web/css/site.css').unlink()
-        self.ok('share', self.giovanni)
-        self.ok('sync', self.marta)
+        self.ok('put', self.giovanni)
+        self.ok('get', self.marta)
         self.assertEqual((self.marta / 'web/index.html').read_bytes(), b'<html>Updated site</html>')
         self.assertEqual((self.marta / 'web/images/hero.webp').read_bytes(), b'updated\x00image')
         self.assertFalse((self.marta / 'web/css/site.css').exists())
@@ -267,15 +431,15 @@ class CollaborationTests(unittest.TestCase):
         (self.giovanni / 'public').mkdir()
         (self.giovanni / 'public/index.html').write_bytes(b'<html>Custom output</html>')
         (self.giovanni / 'public/.env').write_bytes(b'NOT-A-REAL-SECRET')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         tracked = c.git('ls-tree', '-r', '--name-only', 'refs/heads/main', repo=self.remote).stdout.decode()
         self.assertIn('sites/miosito/public/index.html', tracked)
         self.assertNotIn('public/.env', tracked)
-        self.ok('sync', self.marta)
+        self.ok('get', self.marta)
         self.assertEqual((self.marta / 'public/index.html').read_bytes(), b'<html>Custom output</html>')
         self.assertFalse((self.marta / 'public/.env').exists())
 
-    def test_unfinished_content_can_be_previewed_shared_received_and_opened(self):
+    def test_unfinished_content_can_be_previewed_shared_received_and_downloaded(self):
         from websmith.engine import command_validate_frontmatter, command_validate_pages
 
         source = self.marta / self.page
@@ -287,20 +451,21 @@ class CollaborationTests(unittest.TestCase):
         expected = {name: (self.marta / name).read_bytes() for name in (self.page, draft)}
         before = self.head()
         state = (self.marta / c.STATE).read_bytes()
-        output = self.ok('share', self.marta, dry_run=True)
+        output = self.ok('put', self.marta, dry_run=True)
         self.assertIn(draft, output)
         self.assertEqual(before, self.head())
         self.assertEqual(state, (self.marta / c.STATE).read_bytes())
-        self.ok('share', self.marta)
+        self.ok('put', self.marta)
         for name, content in expected.items():
             self.assertEqual(c.git('show', 'refs/heads/main:sites/miosito/' + name,
                                    repo=self.remote).stdout, content)
         before = self.working_files(self.giovanni)
-        self.ok('sync', self.giovanni, dry_run=True)
+        self.ok('get', self.giovanni, dry_run=True)
         self.assertEqual(before, self.working_files(self.giovanni))
-        self.ok('sync', self.giovanni)
+        self.ok('get', self.giovanni)
         destination = self.root / 'unfinished site'
-        self.ok('open', config=self.config_m, destination=destination)
+        destination.mkdir()
+        self.ok('get', destination, config=self.config_m, site_id='miosito')
         for root in (self.marta, self.giovanni, destination):
             for name, content in expected.items():
                 self.assertEqual((root / name).read_bytes(), content)
@@ -317,7 +482,7 @@ class CollaborationTests(unittest.TestCase):
         source.write_text(yaml.safe_dump(data), encoding='utf-8')
         content = source.read_bytes()
         state = (self.marta / c.STATE).read_bytes()
-        result, output = self.invoke('share', self.marta)
+        result, output = self.invoke('put', self.marta)
         self.assertEqual(result, 2, output)
         self.assertIn('correzioni', output)
         self.assertEqual(before, self.head())
@@ -330,7 +495,7 @@ class CollaborationTests(unittest.TestCase):
         index = (self.giovanni / '.git/index').read_bytes()
         head = (self.giovanni / '.git/HEAD').read_bytes()
         self.edit(self.giovanni, 'Riga 5.', 'Un’altra revisione.')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         self.assertEqual(index, (self.giovanni / '.git/index').read_bytes())
         self.assertEqual(head, (self.giovanni / '.git/HEAD').read_bytes())
 
@@ -345,29 +510,32 @@ class CollaborationTests(unittest.TestCase):
             if args and args[0] == 'push' and not injected:
                 injected = True
                 self.edit(self.giovanni, 'Riga 1.', 'Giovanni arriva prima.')
-                self.ok('share', self.giovanni)
+                self.ok('put', self.giovanni)
             return original_git(*args, **kwargs)
         with patch.object(c, 'git', side_effect=racing_git):
-            result, output = self.invoke('share', self.marta)
+            result, output = self.invoke('put', self.marta)
         self.assertEqual(result, 2, output)
         self.assertIn('cambiata', output)
         self.assertEqual(before, self.working_files(self.marta))
         self.assertEqual(state, (self.marta / c.STATE).read_bytes())
-        self.ok('share', self.marta)
-        self.ok('sync', self.giovanni)
+        self.ok('put', self.marta)
+        self.ok('get', self.giovanni)
         self.assertIn('Marta condivide.', (self.giovanni / self.page).read_text(encoding='utf-8'))
         self.assertIn('Giovanni arriva prima.', (self.marta / self.page).read_text(encoding='utf-8'))
 
-    def test_open_does_not_overwrite_existing_destination(self):
+    def test_get_rejects_another_site_without_changing_connection(self):
         before = self.working_files(self.marta)
-        result, output = self.invoke('open', config=self.config_m, destination=self.marta)
+        state = (self.marta / c.STATE).read_bytes()
+        result, output = self.invoke('get', self.marta, site_id='altro')
         self.assertEqual(result, 2, output)
+        self.assertIn('già collegata', output)
         self.assertEqual(before, self.working_files(self.marta))
+        self.assertEqual(state, (self.marta / c.STATE).read_bytes())
 
     def test_failed_application_restores_sources_and_state(self):
         (self.giovanni / 'media/shared.bin').unlink()
         self.edit(self.giovanni, 'Riga 2.', 'Nuova apertura.')
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         before = self.working_files(self.marta)
         state = (self.marta / c.STATE).read_bytes()
         original_unlink = Path.unlink
@@ -379,12 +547,12 @@ class CollaborationTests(unittest.TestCase):
                 raise OSError('simulated write failure')
             return original_unlink(path, *args, **kwargs)
         with patch.object(Path, 'unlink', fail_once):
-            result, output = self.invoke('sync', self.marta)
+            result, output = self.invoke('get', self.marta)
         self.assertEqual(result, 2, output)
         self.assertTrue(failed)
         self.assertEqual(before, self.working_files(self.marta))
         self.assertEqual(state, (self.marta / c.STATE).read_bytes())
-        self.ok('sync', self.marta)
+        self.ok('get', self.marta)
         self.assertFalse((self.marta / 'media/shared.bin').exists())
         self.assertIn('Nuova apertura.', (self.marta / self.page).read_text(encoding='utf-8'))
 
@@ -394,7 +562,7 @@ class CollaborationTests(unittest.TestCase):
                                    name='Admin', email='admin@example.test', message='Repository notes')
         c.git('update-ref', 'refs/heads/main', commit, repo=self.remote)
         self.edit(self.marta, 'Riga 15.', 'Contenuto aggiornato.')
-        self.ok('share', self.marta)
+        self.ok('put', self.marta)
         head = self.head().decode().strip()
         self.assertEqual(c.blob(self.remote, head, 'README.txt'), b'Team notes')
         self.assertFalse((self.marta / 'README.txt').exists())
@@ -406,7 +574,7 @@ class CollaborationTests(unittest.TestCase):
                     '--url', 'https://altro.test', '--agent', 'none', '--offline')
         self.ok('connect', other)
         site_tree = c.git('rev-parse', 'refs/heads/main:sites/miosito', repo=self.remote).stdout
-        self.ok('share', other)
+        self.ok('put', other)
         self.assertEqual(c.git('rev-parse', 'refs/heads/main:sites/miosito', repo=self.remote).stdout, site_tree)
         self.ok('register', other)
         output = self.ok('list')
@@ -416,13 +584,14 @@ class CollaborationTests(unittest.TestCase):
         other_tree = c.git('rev-parse', 'refs/heads/main:sites/altro', repo=self.remote).stdout
         self.assertIn('allineata', self.ok('status', self.marta))
         self.edit(self.marta, 'Riga 9.', 'Marta modifica solo miosito.')
-        self.ok('share', self.marta)
+        self.ok('put', self.marta)
         self.assertEqual(c.git('rev-parse', 'refs/heads/main:sites/altro', repo=self.remote).stdout, other_tree)
         self.assertEqual(c.git('show', 'refs/heads/main:sites.json', repo=self.remote).stdout, catalog_before)
         self.assertFalse((self.marta / 'sites').exists())
         self.assertFalse((self.marta / 'sites.json').exists())
         opened = self.root / 'Marta altro'
-        self.ok('open', config=self.config_m, site_id='altro', destination=opened)
+        opened.mkdir()
+        self.ok('get', opened, config=self.config_m, site_id='altro')
         self.assertEqual(c.state_for(opened)['path'], 'sites/altro')
         self.assertNotIn('Marta modifica solo miosito.', (opened / self.page).read_text(encoding='utf-8'))
         content = c.git('show', 'refs/heads/main:sites/miosito/' + self.page, repo=self.remote).stdout.decode()
@@ -435,7 +604,7 @@ class CollaborationTests(unittest.TestCase):
                                    email='admin@example.test', message='Other site')
         c.git('update-ref', 'refs/heads/main', commit, repo=self.remote)
         (self.giovanni / 'media/shared.bin').unlink()
-        self.ok('share', self.giovanni)
+        self.ok('put', self.giovanni)
         self.assertEqual(c.git('show', 'refs/heads/main:sites/altro/marker.txt', repo=self.remote).stdout,
                          b'Keep the other site')
         self.assertFalse(c.has_blob(self.remote, self.head().decode().strip(), 'sites/miosito/media/shared.bin'))
@@ -446,7 +615,7 @@ class CollaborationTests(unittest.TestCase):
         outside.write_text('Outside source', encoding='utf-8')
         (self.marta / 'media/link.txt').symlink_to(outside)
         before = self.head()
-        result, _ = self.invoke('share', self.marta)
+        result, _ = self.invoke('put', self.marta)
         self.assertEqual(result, 2)
         self.assertEqual(before, self.head())
         self.assertEqual(outside.read_text(encoding='utf-8'), 'Outside source')
@@ -456,7 +625,7 @@ class CollaborationTests(unittest.TestCase):
         state['remote'] = str(self.root / 'absent.git')
         (self.marta / c.STATE).write_bytes(c.encoded(state))
         before = self.working_files(self.marta)
-        result, output = self.invoke('sync', self.marta)
+        result, output = self.invoke('get', self.marta)
         self.assertEqual(result, 2, output)
         self.assertEqual(before, self.working_files(self.marta))
 
@@ -519,6 +688,23 @@ class CollaborationPushTests(unittest.TestCase):
 
 
 class CollaborationInputTests(unittest.TestCase):
+    def test_cli_has_only_new_transfer_commands_and_rejects_destination(self):
+        from websmith.engine import build_parser
+        parser = build_parser()
+        for arguments in (['collaboration', 'open', 'miosito'],
+                          ['collaboration', 'sync'], ['collaboration', 'share'],
+                          ['collaboration', 'get', 'miosito', '--destination', 'somewhere']):
+            with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as caught:
+                    parser.parse_args(arguments)
+                self.assertEqual(caught.exception.code, 2)
+        args = parser.parse_args(['collab', 'get', 'miosito', '--dry-run', '--no-login'])
+        self.assertEqual(args.collaboration_action, 'get')
+        self.assertTrue(args.dry_run)
+        args = parser.parse_args(['collaboration', 'put', '--message', 'Changed', '--dry-run'])
+        self.assertEqual(args.message, 'Changed')
+        self.assertTrue(args.dry_run)
+
     def test_git_failure_reports_operation_and_original_cause(self):
         result = subprocess.CompletedProcess(['git', 'push'], 128, b'',
                                              b'error: RPC failed; HTTP 400 curl 22\nfatal: the remote end hung up unexpectedly\n')

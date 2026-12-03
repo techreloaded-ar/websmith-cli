@@ -16,6 +16,7 @@ Websmith non scrive testi, non traduce e non pubblica il sito online.
 - Importare un sito pubblico esistente come punto di partenza.
 - Scaricare dalla posta le bozze Markdown inviate dagli agenti di intervista.
 - Aggiornare il programma e le istruzioni del sito da GitHub.
+- Scaricare un sito del gruppo, ricevere aggiornamenti e condividere il lavoro.
 
 ## Prompt per l'agente
 
@@ -40,6 +41,8 @@ autorizza a eseguire le operazioni descritte.
 
 ```bash
 websmith init                         # nuovo sito nella cartella corrente
+websmith collaboration list           # elenca i siti del gruppo
+websmith collaboration get techreloaded # scarica nella cartella corrente
 websmith validate-site                # controlla manifest e risorse
 websmith validate-pages               # controlla tutte le pagine
 websmith render-page home --all-langs # genera una pagina in tutte le lingue
@@ -108,15 +111,15 @@ ma nei nuovi siti non viene creato.
 
 ## Collaborazione sul sito
 
-Dopo la configurazione iniziale dell'accesso Git e del catalogo, puoi chiedere
+Puoi chiedere
 all'agente «Quali siti sono disponibili?», «Voglio lavorare su miosito.it»,
 «Ci sono aggiornamenti degli altri?» oppure «Condividi le mie modifiche».
 La skill `collaboration` guida il lavoro senza richiedere comandi Git all'utente.
-Da `0.1.0a13`, `open` e `list` usano il profilo del gruppo distribuito con il
+Da `0.1.0a13`, `get` e `list` usano il profilo del gruppo distribuito con il
 programma quando manca la configurazione personale. Il primo accesso GitHub
 HTTPS avvia il browser se necessario e può preparare automaticamente GitHub CLI.
 L'utente completa l'autorizzazione con il proprio account. Nome ed email si
-passano a `open` con `--name` e `--email` quando non sono già configurati.
+passano a `get` con `--name` e `--email` quando non sono già configurati.
 `--no-login` disabilita il login guidato; `collaboration --team-config FILE`
 seleziona un altro profilo iniziale, senza sostituire configurazioni personali.
 
@@ -125,22 +128,54 @@ Un solo repository `websmith-sites` contiene `sites.json` e i siti nelle cartell
 invii conservano gli altri siti. I permessi del repository comprendono tutti i siti.
 
 ```bash
-websmith collaboration configure --repository URL-WEBSMITH-SITES --name "Marta" --email marta@example.test
 websmith collaboration list
-websmith collaboration open miosito.it --destination ./miosito
+websmith collaboration get techreloaded
+websmith collaboration status
+websmith collaboration get
+websmith collaboration put --message "Aggiornata la pagina contatti"
 ```
 
+`configure` serve per la configurazione esplicita, per esempio prima di collegare
+un sito locale esistente; non è richiesto prima di `list` e `get` con il profilo
+distribuito. Eseguire `get` dalla cartella locale in cui lavorare: accetta
+l'identificativo del catalogo o il dominio senza schema e scarica direttamente
+qui. Senza argomento aggiorna il sito collegato; al primo utilizzo mostra il
+catalogo e permette la scelta (senza terminale interattivo, ripetere con il sito
+scelto). I file esistenti sono conservati e le sovrapposizioni richiedono
+`resolve` e poi `get`, anche quando manca ancora il manifest locale. Un sito
+diverso da quello già collegato viene rifiutato. Nessuna sottocartella viene creata.
+
+Non occorre eseguire `init`, `connect` o `register` sul sito appena scaricato.
+`collab` è un alias equivalente a `collaboration`.
+
+| Azione | Argomenti e opzioni |
+| --- | --- |
+| `list` | `--no-login` |
+| `get [SITO]` | `SITO` facoltativo; `--dry-run`, `--agent codex\|claude\|none` (predefinito `codex`), `--name NOME`, `--email EMAIL`, `--offline`, `--no-login` |
+| `status` | Nessuna opzione specifica. |
+| `put` | `--dry-run`, `--message TESTO` (predefinito `Modifiche al sito IDENTIFICATIVO`). |
+| `configure` | Obbligatori: `--repository URL` (alias `--catalog`), `--name NOME`, `--email EMAIL`; facoltativo `--branch RAMO` (predefinito `main`). |
+| `connect` | Collega il sito locale esistente senza inviarlo; richiede configurazione personale. |
+| `register` | Aggiunge al catalogo il sito già collegato. |
+| `resolve FILE` | `--use local\|shared` obbligatorio; registra la scelta, poi applicarla con `get` o `put`. |
+
+`collaboration --config FILE AZIONE` usa una configurazione personale alternativa.
+Le opzioni `--config` e `--team-config` vanno prima dell'azione.
+Per un sito locale scelto da un'altra posizione:
+`websmith --site-root CARTELLA collaboration AZIONE`.
+`get --offline` usa istruzioni già disponibili, ma scarica comunque il sito da Git.
+
 Dalla cartella del sito: `websmith collaboration status` controlla,
-`websmith collaboration sync` riceve e `websmith collaboration share` condivide.
+`websmith collaboration get` riceve e `websmith collaboration put` condivide.
 La condivisione comprende sorgenti e cartella di output del manifest
 (`paths.output`, normalmente `web/`), con HTML, CSS e asset generati.
-`open` e `sync` ricevono anche l'output; `share` invia i file già presenti.
+`get` riceve anche l'output; `put` invia i file già presenti.
 Generare le pagine prima di condividerle per inviare HTML aggiornato.
-`share`, `sync` e `open` consentono anche contenuti in lavorazione, senza validare
+`put` e `get` consentono anche contenuti in lavorazione, senza validare
 frontmatter e pagine. Per verificarli usare `validate-frontmatter` e
 `validate-pages`. Restano i controlli sulla configurazione del sito, sui percorsi
 condivisibili e sui conflitti.
-`sync` e `share` accettano `--dry-run`: confrontano senza cambiare sorgenti o
+`get` (anche al primo download) e `put` accettano `--dry-run`: confrontano senza cambiare sorgenti o
 inviare modifiche, aggiornando solo la cache Git interna. Gli aggiornamenti
 compatibili sono combinati; le sovrapposizioni conservano i file e richiedono
 una scelta per le versioni confrontate. La skill spiega confronto e risoluzione.

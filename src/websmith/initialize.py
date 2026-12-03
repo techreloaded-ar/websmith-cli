@@ -145,7 +145,7 @@ def install_files(root: Path, files: dict[str, str]) -> None:
         raise
 
 
-def command_init(args) -> int:
+def command_init(args, *, instructions=None) -> int:
     from .engine import validate_site_manifest
 
     root = (args.site_root or Path.cwd()).resolve()
@@ -190,7 +190,7 @@ def command_init(args) -> int:
         if agent not in {'codex', 'claude', 'none'}:
             raise ValueError('Agente non supportato. Usa codex, claude oppure none.')
         from .rule_source import load
-        resources, revision = load(offline=getattr(args, "offline", False))
+        resources, revision = instructions if instructions is not None else load(offline=getattr(args, "offline", False))
         files = agent_files(agent, resources)
         if existing:
             # An existing entry point belongs to the site; provide instructions without editing it.
@@ -198,7 +198,7 @@ def command_init(args) -> int:
         else:
             name = args.name or (ask('Nome del sito', root.name) if interactive else root.name)
             site_id = args.id or (ask('Identificativo del sito', slug(name)) if interactive else slug(name))
-            url = args.url or (ask('Indirizzo del sito (anche provvisorio)', 'https://example.test') if interactive else 'https://example.test')
+            url = args.url or (ask('Indirizzo del sito (anche provvisorio)', 'http://www.nomesito.it') if interactive else 'http://www.nomesito.it')
             language = args.language or (ask('Lingua iniziale: it oppure en', 'it') if interactive else 'it')
             if not name.strip() or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', site_id):
                 raise ValueError('Nome vuoto o identificativo non valido: usa lettere minuscole, numeri e trattini.')

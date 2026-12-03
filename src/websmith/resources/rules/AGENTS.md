@@ -58,8 +58,8 @@ consultare `websmith HELP` o `websmith HELP guida`.
 La pubblicazione remota richiede una richiesta dell'utente e il flusso del sito.
 Conservare le modifiche dei collaboratori.
 
-La skill collaboration distingue controllo (`status`), ricezione (`sync`) e
-condivisione dei sorgenti (`share`). Usarla solo se presente e supportata dal
+La skill collaboration distingue controllo (`status`), ricezione (`get`) e
+condivisione dei sorgenti (`put`). Usarla solo se presente e supportata dal
 programma installato; nelle versioni precedenti consultare l'aiuto senza
 improvvisare comandi Git. La condivisione può attivare automazioni del repository
 già configurate dal responsabile: non presumere che siano assenti.

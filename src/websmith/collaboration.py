@@ -1,15 +1,17 @@
 """Guided Git sharing, using isolated snapshots rather than the user's Git index."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -186,7 +188,7 @@ def settings(args):
             raise CollaborationError('La configurazione non può essere un collegamento simbolico.')
         if path.exists():
             raise CollaborationError('Il percorso della configurazione non è un file. Verificarlo prima di proseguire.')
-        if getattr(args, 'collaboration_action', None) in {'open', 'list'}:
+        if getattr(args, 'collaboration_action', None) in {'get', 'list'}:
             from .onboarding import default_settings
             return default_settings(args)
         raise CollaborationError('La collaborazione non è ancora configurata. Chiedere il collegamento al catalogo e usare «collaboration configure».')
@@ -265,7 +267,7 @@ def catalog_entries(repo, commit):
 
 def catalog(args):
     config = settings(args)
-    guided = getattr(args, 'collaboration_action', None) in {'open', 'list'}
+    guided = getattr(args, 'collaboration_action', None) in {'get', 'list'}
     if guided:
         args._opening_config = config
         path = config_path(args)
@@ -438,8 +440,11 @@ def site_root(args):
     if args.site_root:
         root = args.site_root.resolve()
     else:
-        root = find_site(Path.cwd())
-    if root is None or not has_manifest(root):
+        current = Path.cwd().resolve()
+        root = current if checked_path(current, STATE).is_file() else find_site(current)
+    if root is None:
+        root = Path.cwd().resolve()
+    if not has_manifest(root) and not checked_path(root, STATE).is_file():
         raise CollaborationError('Aprire la cartella del sito oppure indicarla con --site-root prima del comando.')
     return root
 
@@ -466,7 +471,7 @@ def repository_path(root):
 def state_for(root):
     path = checked_path(root, STATE)
     if not path.is_file():
-        raise CollaborationError('Questo sito non è collegato alla condivisione. Usare «collaboration connect» oppure aprirlo dal catalogo.')
+        raise CollaborationError('Questo sito non è collegato alla condivisione. Usare «collaboration connect» oppure scaricarlo con «collaboration get».')
     state = read_json(path)
     remote_address(state.get('remote'))
     branch_name(state.get('branch'))
@@ -484,13 +489,14 @@ def plan(root, state, use_resolutions=True):
     base = state['base']
     if base and (not commit or git('merge-base', '--is-ancestor', base, commit, repo=repo, check=False).returncode):
         raise CollaborationError('La cronologia condivisa è cambiata. Il lavoro locale è conservato: verificare il repository prima di ricollegare il sito.')
-    local_manifest = checked_path(root, manifest_path(root).relative_to(root).as_posix()).read_bytes()
+    local_path = checked_path(root, manifest_path(root).relative_to(root).as_posix())
+    local_manifest = local_path.read_bytes() if local_path.exists() else None
     prefix = site_directory(state['site_id'], state['path'])
     old_manifest = repository_manifest(repo, base, prefix)
     new_manifest = repository_manifest(repo, commit, prefix)
     if old_manifest and not new_manifest:
         raise CollaborationError('Il sito è stato rimosso dalla versione condivisa. La copia locale è conservata: verificare con il responsabile prima di procedere.')
-    manifests = [local_manifest]
+    manifests = [local_manifest] if local_manifest is not None else []
     for version in (base, commit):
         name = repository_manifest(repo, version, prefix)
         if name:
@@ -546,7 +552,8 @@ def apply_snapshot(root, local, merged, state):
         writes[backup + '/changes.json'] = encoded({'version': 1, 'paths': sorted(changes),
                                                    'previously_absent': sorted(changes - local.keys())})
         write_plan(root, writes)
-    previous_state = checked_path(root, STATE).read_bytes()
+    state_path = checked_path(root, STATE)
+    previous_state = state_path.read_bytes() if state_path.exists() else None
     writes = {name: merged[name] for name in changes if name in merged}
     writes[STATE] = encoded(state)
     try:
@@ -636,66 +643,138 @@ def connect(args):
         except Exception:
             shutil.rmtree(repo)
             raise
-    print('Sito collegato. Il lavoro locale è conservato. Usa «status» per confrontarlo o «share» per condividerlo.')
+    print('Sito collegato. Il lavoro locale è conservato. Usa «status» per confrontarlo o «put» per condividerlo.')
     return 0
 
 
-def open_site(args):
-    if args.destination and (args.destination.exists() or args.destination.is_symlink()):
-        raise CollaborationError('La cartella scelta esiste già. Scegliere una nuova cartella; per un sito esistente usare «connect».')
-    matches = [site for site in catalog(args)
-               if site['id'] == args.site_id or (site['url'] and urlsplit(site['url']).hostname == args.site_id)]
+def matches_site(site, value):
+    return site['id'] == value or (site.get('url') and urlsplit(site['url']).hostname == value)
+
+
+def choose_site(args):
+    sites = catalog(args)
+    requested = args.site_id
+    if requested is None:
+        if not sites:
+            raise CollaborationError('Nessun sito nel catalogo condiviso. Il responsabile può aggiungerlo con «register».')
+        print('Scegli il sito da scaricare nella cartella corrente:')
+        for index, site in enumerate(sites, 1):
+            print(f'  {index}. {site["id"]} - {site["name"]}' + (f' - {site["url"]}' if site['url'] else ''))
+        if not sys.stdin.isatty():
+            raise CollaborationError('Indicare il sito scelto con «websmith collaboration get IDENTIFICATIVO».')
+        try:
+            requested = input('Numero, identificativo o dominio del sito: ').strip()
+        except (EOFError, KeyboardInterrupt):
+            raise CollaborationError('Scelta interrotta. I file locali sono conservati.') from None
+        if requested.isdecimal() and 1 <= int(requested) <= len(sites):
+            return sites[int(requested) - 1]
+    matches = [site for site in sites if matches_site(site, requested)]
     if not matches:
         raise CollaborationError('Il sito non è presente nel catalogo configurato.')
     if len(matches) != 1:
         raise CollaborationError('Più siti usano questo dominio. Scegliere l’identificativo esatto mostrato nel catalogo.')
-    site = matches[0]
-    destination = (args.destination or Path.cwd() / site['id']).absolute()
-    if destination.exists() or destination.is_symlink():
-        raise CollaborationError('La cartella scelta esiste già. Scegliere una nuova cartella; per un sito esistente usare «connect».')
-    from .onboarding import author_identity, configure_helper
-    config = args._opening_config
-    author = author_identity(args, config)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.websmith-open-', dir=destination.parent) as folder:
-        root = Path(folder) / 'site'
-        root.mkdir()
+    return matches[0]
+
+
+def check_requested_site(args, root, state):
+    if args.site_id is None or args.site_id == state['site_id']:
+        return
+    if ID.fullmatch(args.site_id):
+        raise CollaborationError(f'La cartella corrente è già collegata al sito «{state["site_id"]}». '
+                                 f'Il sito richiesto «{args.site_id}» è diverso. '
+                                 'Usare una cartella separata; il collegamento e i file locali sono conservati.')
+    # Domains are checked against the catalog in the existing connection, not
+    # against a possibly different personal/team profile.
+    repo = repository_path(root)
+    from .onboarding import ensure_access
+    ensure_access(args, repo, dict(catalog=state['remote']))
+    commit = fetch(repo, state['remote'], state['branch'])
+    matches = [site for site in catalog_entries(repo, commit) if matches_site(site, args.site_id)]
+    if len(matches) != 1 or matches[0]['id'] != state['site_id']:
+        raise CollaborationError(f'La cartella corrente è già collegata al sito «{state["site_id"]}». '
+                                 f'Il sito richiesto «{args.site_id}» è diverso o non identificabile. '
+                                 'Usare una cartella separata per scaricare un altro sito; il collegamento e i file locali sono conservati.')
+
+
+def initial_instructions(args, root, merged):
+    """Prepare machine instructions off-site, preserving all existing local files."""
+    from .initialize import agent_files, command_init
+    from .rule_source import load
+    resources, revision = load(offline=args.offline)
+    candidates = set(agent_files(args.agent, resources)) | {'.websmith/project.json', '.websmith/installed-files.json'}
+    existing = {}
+    for name in candidates - merged.keys():
+        path = checked_path(root, name)
+        if path.is_file():
+            existing[name] = path.read_bytes()
+    with tempfile.TemporaryDirectory(prefix='websmith-get-') as folder:
+        stage = Path(folder)
+        # Seed existing machine files so init's inventory describes only files
+        # it actually installs, and existing initialization metadata is checked.
+        write_plan(stage, dict(merged, **existing))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            initialized = command_init(SimpleNamespace(site_root=stage, yes=True, agent=args.agent,
+                                                       offline=args.offline), instructions=(resources, revision))
+        if initialized != 0:
+            detail = output.getvalue().strip().replace(str(stage), str(root))
+            raise CollaborationError('Preparazione delle istruzioni non riuscita. I file locali sono conservati; ripetere «get».'
+                                     + ('\n' + detail if detail else ''))
+        result = dict(merged, **existing)
+        for path in stage.rglob('*'):
+            if path.is_file():
+                name = path.relative_to(stage).as_posix()
+                if name not in result:
+                    result[name] = path.read_bytes()
+        return result, existing
+
+
+def get(args):
+    # Never infer a parent site or create a subdirectory: this directory is the site.
+    root = (args.site_root or Path.cwd()).resolve()
+    if not root.is_dir():
+        raise CollaborationError('La cartella locale deve già esistere. Aprire la cartella in cui lavorare.')
+    with operation(root):
+        state_path = checked_path(root, STATE)
+        if state_path.exists():
+            state = state_for(root)
+            check_requested_site(args, root, state)
+            from .onboarding import ensure_access
+            ensure_access(args, repository_path(root), dict(catalog=state['remote']))
+            return receive(args, root, state)
+        # Reject a different existing site before downloading or connecting it.
+        local_manifest = checked_path(root, manifest_path(root).relative_to(root).as_posix())
+        local_data = yaml.safe_load(local_manifest.read_bytes()) if local_manifest.exists() else None
+        site = choose_site(args)
+        if local_data is not None and (not isinstance(local_data, dict)
+                or not isinstance(local_data.get('site'), dict) or local_data['site'].get('id') != site['id']):
+            raise CollaborationError('La configurazione locale appartiene a un altro sito o non è valida. '
+                                     'Usare una cartella separata; i file locali sono conservati.')
+        from .onboarding import author_identity, configure_helper
+        config = args._opening_config
+        author = author_identity(args, config) if not args.dry_run else config.get('identity', {})
         repo = repository_path(root)
+        if repo.exists():
+            raise CollaborationError('Esiste già una preparazione locale della condivisione. Verificarla prima di riprovare.')
         init_repo(repo)
-        if getattr(args, '_github_cli', None):
-            configure_helper(repo, args._github_cli)
-        commit = fetch(repo, site['remote'], site['branch'])
-        if commit is None:
-            raise CollaborationError('Il sito non ha ancora una versione condivisa. Chiedere al responsabile di condividere la prima versione.')
-        prefix = site_directory(site['id'], site['path'])
-        manifest = repository_manifest(repo, commit, prefix)
-        if not manifest:
-            raise CollaborationError('Il sito non ha ancora una versione condivisa nella sua cartella. Chiedere al responsabile di condividere la prima versione.')
-        raw = blob(repo, commit, manifest, 1_000_000)
-        files = remote_snapshot(repo, commit, selection([raw]), prefix)
-        validate_snapshot(files, site['id'])
-        write_plan(root, files)
-        # Reuse conservative initialization for machine-owned instruction metadata.
-        from .initialize import command_init
-        # The internal bare repo is not site initialization metadata.
-        if command_init(SimpleNamespace(site_root=root, yes=True, agent=args.agent,
-                                       offline=args.offline)) != 0:
-            raise CollaborationError('Preparazione delle istruzioni non riuscita. La destinazione non è stata creata.')
-        hide_entry_points(root)
-        state = dict(version=1, site_id=site['id'], remote=site['remote'], branch=site['branch'],
-                     path=prefix, base=commit, resolutions={}, identity=identity(SimpleNamespace(**author)))
-        write_plan(root, {STATE: encoded(state)})
-        if destination.exists() or destination.is_symlink():
-            raise CollaborationError('La destinazione è stata creata da un’altra operazione: nessun file è stato sostituito.')
-        personal = dict(config, identity=author)
-        if personal != config or args._opening_config_bytes is None:
-            path = config_path(args)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            write_plan(path.parent, {path.name: encoded(personal)},
-                       expected={path.name: args._opening_config_bytes})
-        root.rename(destination)
-    print(f'Sito «{site["name"]}» pronto in {destination}. Apri questa cartella nel tuo agente e lavora normalmente.')
-    return 0
+        try:
+            if getattr(args, '_github_cli', None):
+                configure_helper(repo, args._github_cli)
+            state = dict(version=1, site_id=site['id'], remote=site['remote'], branch=site['branch'],
+                         path=site_directory(site['id'], site['path']), base=None, resolutions={},
+                         identity=author, initializing=True)
+            result = receive(args, root, state)
+            if result == 0 and not args.dry_run:
+                personal = dict(config, identity=author)
+                if personal != config or args._opening_config_bytes is None:
+                    path = config_path(args)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    write_plan(path.parent, {path.name: encoded(personal)},
+                               expected={path.name: args._opening_config_bytes})
+            return result
+        finally:
+            if not state_path.exists():
+                shutil.rmtree(repo)
 
 
 def list_sites(args):
@@ -769,32 +848,43 @@ def status(args):
         elif not local_changes and not remote_changes:
             print('La tua copia è allineata alla versione condivisa.')
         else:
-            print('Le modifiche possono essere combinate. «sync» riceve gli aggiornamenti; «share» condivide il tuo lavoro.')
+            print('Le modifiche possono essere combinate. «get» riceve gli aggiornamenti; «put» condivide il tuo lavoro.')
     return 0
 
 
-def sync(args):
-    root = site_root(args)
-    with operation(root):
-        state = state_for(root)
-        commit, base, local, shared, merged, conflicts = plan(root, state)
-        if conflicts:
-            report_conflicts(root, base, local, shared, conflicts, save=not args.dry_run)
-            return 1
-        validate_snapshot(merged, state['site_id'])
-        if args.dry_run:
-            print(f'Anteprima: aggiornerei {len(changes(local, merged))} file. Nessun sorgente o scelta salvata è stato modificato.')
-            return 0
-        state.update(base=commit, resolutions={})
-        count = apply_snapshot(root, local, merged, state)
-        print(f'Aggiornamenti ricevuti: {count} file. Le tue modifiche sono conservate; nessun lavoro è stato inviato agli altri.')
+def receive(args, root, state):
+    commit, base, local, shared, merged, conflicts = plan(root, state)
+    if not repository_manifest(repository_path(root), commit, state['path']):
+        raise CollaborationError('Il sito non ha ancora una versione condivisa. Chiedere al responsabile di condividerla.')
+    if conflicts:
+        if not args.dry_run and state.get('initializing'):
+            write_plan(root, {STATE: encoded(state)})
+        report_conflicts(root, base, local, shared, conflicts, save=not args.dry_run)
+        return 1
+    validate_snapshot(merged, state['site_id'])
+    if args.dry_run:
+        print(f'Anteprima: aggiornerei {len(changes(local, merged))} file. Nessun sorgente o scelta salvata è stato modificato.')
+        for name in changes(local, merged):
+            print(f'  - {name}')
+        return 0
+    if state.get('initializing'):
+        merged, existing = initial_instructions(args, root, merged)
+        local = dict(local, **existing)
+    state = dict(state)
+    state.pop('initializing', None)
+    state.update(base=commit, resolutions={})
+    count = apply_snapshot(root, local, merged, state)
+    hide_entry_points(root)
+    print(f'Aggiornamenti ricevuti: {count} file in {root}. Le tue modifiche sono conservate; nessun lavoro è stato inviato agli altri.')
     return 0
 
 
-def share(args):
+def put(args):
     root = site_root(args)
     with operation(root):
         state = state_for(root)
+        if state.get('initializing'):
+            raise CollaborationError('Completare il primo download con «collaboration get» prima di condividere il lavoro.')
         commit, base, local, shared, merged, conflicts = plan(root, state)
         if conflicts:
             report_conflicts(root, base, local, shared, conflicts, save=not args.dry_run)
@@ -820,9 +910,9 @@ def share(args):
             apply_snapshot(root, local, merged, state)
         except (OSError, ValueError):
             if outgoing:
-                raise CollaborationError('Il lavoro è stato inviato alla condivisione, ma l’allineamento locale non è terminato. Le copie di recupero sono conservate: ripetere «sync».') from None
+                raise CollaborationError('Il lavoro è stato inviato alla condivisione, ma l’allineamento locale non è terminato. Le copie di recupero sono conservate: ripetere «get».') from None
             raise
-        print(f'Modifiche condivise: {len(outgoing)} file. Gli altri collaboratori possono riceverle con «sync».')
+        print(f'Modifiche condivise: {len(outgoing)} file. Gli altri collaboratori possono riceverle con «get».')
         print('Websmith non ha eseguito operazioni sull’hosting. Eventuali automazioni del repository seguono la configurazione del responsabile.')
     return 0
 
@@ -838,13 +928,13 @@ def resolve(args):
         choices = state.setdefault('resolutions', {})
         choices[name] = dict(**conflicts[name], use=args.use)
         write_plan(root, {STATE: encoded(state)})
-    print('Scelta registrata per queste versioni del file. Usa «sync» per applicarla o «share» per condividere il risultato.')
+    print('Scelta registrata per queste versioni del file. Usa «get» per applicarla o «put» per condividere il risultato.')
     return 0
 
 
 def command_collaboration(args):
-    actions = dict(configure=configure, list=list_sites, open=open_site, connect=connect,
-                   register=register, status=status, sync=sync, share=share, resolve=resolve)
+    actions = dict(configure=configure, list=list_sites, get=get, connect=connect,
+                   register=register, status=status, put=put, resolve=resolve)
     try:
         return actions[args.collaboration_action](args)
     except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError) as error:
@@ -869,22 +959,20 @@ def add_parser(subparsers):
     setup.add_argument('--email', required=True, help='La tua email')
     listing = actions.add_parser('list', help='Mostra i siti nel catalogo condiviso; avvia l’accesso guidato se necessario')
     listing.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
-    opening = actions.add_parser('open', help='Collega l’account nel browser se necessario e prepara il sito in una nuova cartella locale')
-    opening.add_argument('site_id', help='Identificativo del sito o dominio')
-    opening.add_argument('--destination', type=Path, help='Nuova cartella da creare; predefinita ./IDENTIFICATIVO')
-    opening.add_argument('--agent', choices=['codex', 'claude', 'none'], default='codex')
-    opening.add_argument('--offline', action='store_true', help='Usa le istruzioni Websmith già disponibili; il sito viene comunque scaricato da Git')
-    opening.add_argument('--name', help='Nome con cui firmare le modifiche; chiesto una sola volta se mancante')
-    opening.add_argument('--email', help='Email con cui firmare le modifiche; chiesta una sola volta se mancante')
-    opening.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
+    receiving = actions.add_parser('get', help='Scarica il sito o riceve gli aggiornamenti nella cartella corrente, conservando il lavoro locale')
+    receiving.add_argument('site_id', nargs='?', help='Identificativo o dominio; se omesso usa il collegamento locale o propone il catalogo')
+    receiving.add_argument('--dry-run', action='store_true', help='Mostra le differenze senza modificare file di lavoro, collegamento o scelte salvate')
+    receiving.add_argument('--agent', choices=['codex', 'claude', 'none'], default='codex', help='Agente da predisporre al primo download')
+    receiving.add_argument('--offline', action='store_true', help='Al primo download usa le istruzioni già disponibili; il sito richiede comunque Git')
+    receiving.add_argument('--name', help='Nome con cui firmare le modifiche; chiesto una sola volta se mancante')
+    receiving.add_argument('--email', help='Email con cui firmare le modifiche; chiesta una sola volta se mancante')
+    receiving.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
     connection = actions.add_parser('connect', help='Collega un sito locale esistente al suo repository condiviso')
     actions.add_parser('register', help='Aggiunge il sito collegato al catalogo condiviso')
     actions.add_parser('status', help='Mostra il lavoro locale e gli aggiornamenti degli altri')
-    for name, description in [('sync', 'Riceve gli aggiornamenti conservando il tuo lavoro'), ('share', 'Condivide il lavoro e riceve gli aggiornamenti compatibili')]:
-        action = actions.add_parser(name, help=description)
-        action.add_argument('--dry-run', action='store_true', help='Mostra le differenze senza cambiare sorgenti o inviare modifiche; aggiorna solo la cache Git interna')
-        if name == 'share':
-            action.add_argument('--message', help='Breve descrizione delle modifiche')
+    sending = actions.add_parser('put', help='Condivide il lavoro e l’output già presente, ricevendo gli aggiornamenti compatibili')
+    sending.add_argument('--dry-run', action='store_true', help='Mostra le differenze senza cambiare sorgenti o inviare modifiche; aggiorna solo la cache Git interna')
+    sending.add_argument('--message', help='Breve descrizione delle modifiche')
     resolution = actions.add_parser('resolve', help='Registra una scelta per un file modificato da più persone')
     resolution.add_argument('path', help='Percorso del file rispetto alla radice del sito')
     resolution.add_argument('--use', choices=['local', 'shared'], required=True, help='Versione locale o condivisa; prima confrontare entrambe')

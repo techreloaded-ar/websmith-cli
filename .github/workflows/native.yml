@@ -21,8 +21,8 @@ jobs:
             target: win32-x64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - run: python -m pip install -c requirements.lock . PyInstaller==6.16.0
@@ -40,7 +40,7 @@ jobs:
         shell: bash
         run: ./dist/native/websmith${{ runner.os == 'Windows' && '.exe' || '' }} browser-install --check
       - run: python scripts/package-native.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: native-${{ matrix.target }}
           path: dist/release/*

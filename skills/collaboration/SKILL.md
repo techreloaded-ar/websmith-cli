@@ -13,14 +13,21 @@ Interpretare le richieste senza richiedere all'utente conoscenze di Git:
 | Richiesta | Operazione |
 | --- | --- |
 | «Quali siti posso modificare?» | `websmith collaboration list` |
-| «Voglio lavorare su miosito.it» | `open miosito.it`: configura il primo accesso se necessario. |
+| «Voglio lavorare su miosito.it» | `get miosito.it`: scarica nella cartella corrente e configura il primo accesso se necessario. |
 | «Ci sono aggiornamenti di Giovanni?» | `status`, che non cambia i sorgenti. |
-| «Scarica gli aggiornamenti» | `sync`. |
-| «Condividi le mie modifiche» | `share`, con una descrizione del lavoro. |
+| «Scarica gli aggiornamenti» | `get`. |
+| «Condividi le mie modifiche» | `put`, con una descrizione del lavoro. |
 | «Collega questo sito» | Configurazione iniziale `connect` e, se richiesto, `register`. |
 
+`get` senza argomento aggiorna il sito collegato; al primo uso mostra il catalogo.
+Raccogliere la scelta dell'utente e ripetere `get IDENTIFICATIVO` quando manca
+un terminale interattivo. La cartella corrente è sempre la radice: non chiedere
+una destinazione e non creare sottocartelle. Conservare i file locali e gestire
+le sovrapposizioni con `resolve`, poi `get`. Un altro sito richiede un'altra
+cartella; non sostituire il collegamento esistente.
+
 Tutti i siti sono nel repository comune `websmith-sites`, in `sites/<site.id>`.
-Da Websmith 0.1.0a13 `open` e `list` usano la configurazione personale se presente,
+Da Websmith 0.1.0a13 `get` e `list` usano la configurazione personale se presente,
 altrimenti il profilo del gruppo distribuito con il programma. Non chiedere
 all'utente URL o comandi di accesso già predisposti. Nelle versioni precedenti
 consultare l'aiuto e spiegare che l'avvio guidato richiede l'aggiornamento.
@@ -34,7 +41,7 @@ Un errore di rete della sessione non implica credenziali errate: segnalare il
 limite effettivo senza ripetere inutilmente il login.
 
 Se mancano nome ed email per firmare le modifiche, chiederli in chat e ripetere
-`open` con `--name` e `--email`; vengono conservati dopo l'apertura riuscita.
+`get` con `--name` e `--email`; vengono conservati dopo l'apertura riuscita.
 Se manca Git, predisporlo con gli strumenti disponibili sul computer, spiegando
 solo eventuali passaggi che richiedono l'intervento dell'utente nel sistema.
 `websmith HELP collaboration` espone i comandi;

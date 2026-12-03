@@ -3722,7 +3722,7 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--yes", action="store_true", help="Usa i valori predefiniti senza domande")
     init_parser.add_argument("--name", help="Nome del sito")
     init_parser.add_argument("--id", help="Identificativo del sito")
-    init_parser.add_argument("--url", help="URL del sito; predefinito https://example.test")
+    init_parser.add_argument("--url", help="URL del sito; predefinito http://www.nomesito.it")
     init_parser.add_argument("--language", choices=["it", "en"], help="Lingua iniziale")
     init_parser.add_argument("--agent", choices=["codex", "claude", "none"], help="Agente da configurare")
     init_parser.add_argument("--offline", action="store_true", help="Usa la copia esterna delle istruzioni già scaricata, senza rete")

@@ -173,15 +173,25 @@ and proposals when modified locally. Managed guide references use the same
 refresh-and-backup policy. During layout migration, `.local.md` files move to
 `local-skills/`; explicit path references are updated with original bytes backed up.
 `update --dry-run` writes nothing. By default, update checks published GitHub releases (including prereleases).
-Since a13, `collaboration open` and `list` can bootstrap access from the bundled
+`collaboration get` and `list` can bootstrap access from the bundled
 `resources/config/collaboration.json` team profile, or `--team-config` / `WEBSMITH_TEAM_CONFIG`.
 Existing personal configuration takes precedence. GitHub HTTPS authentication reuses
 working Git access; otherwise it uses GitHub CLI with a browser/device flow. Missing
 GitHub CLI can be installed from checksum-verified official cli/cli archives in a
 user-owned cache. Git must already be available. Authentication helpers are configured
 only in isolated Websmith repositories, never globally. Name/email are reused or
-collected once, and saved after a successful open. Permission failures and network
+collected once, and saved after a successful initial download. Permission failures and network
 failures do not trigger repeated logins. `--no-login` disables onboarding side effects.
+
+`get [SITE]` downloads or updates directly in the current directory (or explicit
+`--site-root`), never asks for a destination or creates a site subdirectory.
+Without SITE it updates the local connection, or shows a catalog selector on
+first use. In noninteractive mode it lists sites and requests an explicit SITE.
+A different site from the existing connection is rejected. First downloads into
+nonempty directories preserve local files, stop on overlaps and allow `resolve`
+followed by `get` even before the manifest is installed. Instructions are prepared
+in a temporary directory, preserving existing local machine files, then applied
+with the snapshot. Initial `get --dry-run` saves no connection or resolutions.
 
 The separate `collaboration` commands use Git to share site sources. A single repository, websmith-sites, owns
 the root sites.json catalog and one sites/SITE_ID subtree per site. Catalog entries
@@ -191,15 +201,15 @@ site and the catalog. Registration changes only sites.json. Repository permissio
 cover all sites; the internal Git cache may contain objects from the whole repo. Each working copy owns a private
 bare repository and a last-synchronized commit in `.websmith/collaboration/`.
 They do not alter an existing user Git index, branch, or staging area. `status`
-compares, `sync` receives, and `share` checks site configuration and pushes without force. A
+compares, `get` receives, and `put` checks site configuration and pushes without force. A
 concurrent remote update rejects the push. Overlaps preserve working files and
 store comparison copies; explicit resolutions bind to the base/local/shared
 content hashes and expire if any changes. Source application backs up original
 bytes and restores files and state after a write failure. Collaboration previews
 may refresh the internal Git cache but do not alter sources or push. Site-local
 rule overrides and the manifest's paths.output directory (normally web/, including
-generated HTML, CSS and assets) are shared by share, open and sync. Sharing does
-not render pages; it transfers existing output. `share`, `sync` and `open` do not
+generated HTML, CSS and assets) are shared by put and get. Sharing does
+not render pages; it transfers existing output. `put` and `get` do not
 run frontmatter or page validation: drafts and unfinished pages can be shared.
 Content validation is explicit through `validate-frontmatter` and `validate-pages`.
 Manifest validation, site identity, allowed paths and conflict checks still apply.
