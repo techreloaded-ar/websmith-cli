@@ -135,6 +135,14 @@ di un eventuale repository Git già usato nella cartella del sito.
 
 ## Limiti della prima versione
 
+Da Websmith 0.1.0a14, se un invio HTTPS fallisce con `RPC failed; HTTP 400`,
+`share` e `register` riprovano una sola volta lo stesso invio con un buffer HTTP
+da 256 MiB. L'impostazione vale solo per quel tentativo, senza modificare Git
+globalmente o nei repository. Se anche il nuovo tentativo fallisce, Websmith
+mostra il dettaglio dell'errore e conserva il lavoro locale. La riga Git
+`Everything up-to-date` non indica successo quando il codice di uscita è diverso
+da zero. Gli altri errori non attivano questo recupero automatico.
+
 Git deve essere disponibile sul computer e l'account deve avere i permessi del
 provider. Il login guidato usa il flusso standard di GitHub CLI per github.com
 via HTTPS; SSH e altri server usano l'accesso Git già predisposto. Gli errori

@@ -1,6 +1,7 @@
 # Collaborazione con copie locali
 
 - [Preparazione del gruppo](#preparazione-del-gruppo)
+- [Errori durante l'invio](#errori-durante-linvio)
 - [Modifiche sovrapposte](#modifiche-sovrapposte)
 - [Sorgenti condivise e dati personali](#sorgenti-condivise-e-dati-personali)
 - [Condivisione e pubblicazione](#condivisione-e-pubblicazione)
@@ -127,6 +128,23 @@ repository cambia durante l'invio, occorre ripetere l'operazione.
 scelte salvate o versione condivisa. Il confronto aggiorna la sola cache Git
 interna. La verifica non garantisce che il repository resti invariato dopo il
 controllo: ogni esecuzione ricontrolla la versione corrente.
+
+## Errori durante l'invio
+
+Da Websmith 0.1.0a14, in caso di `RPC failed; HTTP 400` durante un push HTTPS,
+`share` e `register` ritentano automaticamente una sola volta lo stesso commit
+con `http.postBuffer=268435456` (256 MiB). L'impostazione vale solo per quel
+processo Git: non modificare la configurazione globale per risolvere questo caso.
+Il buffer maggiore permette di evitare il trasferimento HTTP a blocchi per gli
+invii entro quella dimensione; non risolve errori di accesso o regole del server.
+Non viene allocato nei normali invii riusciti.
+
+Attendere l'esito del nuovo tentativo prima di dichiarare riuscita la condivisione.
+Se fallisce, riportare l'operazione, il codice e il dettaglio Git oscurato;
+conservare sorgenti e stato locale, senza forzare l'invio o ripetere il login.
+Una riga `Everything up-to-date` non prova la riuscita se Git termina con un
+codice diverso da zero. Gli errori di accesso, i conflitti e gli altri rifiuti
+del server non attivano questo tentativo aggiuntivo.
 
 ## Modifiche sovrapposte
 

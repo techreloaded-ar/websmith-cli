@@ -24,6 +24,7 @@ STATE = '.websmith/collaboration/state.json'
 REPO = '.websmith/collaboration/repository.git'
 MAX_FILE = 25_000_000
 MAX_TOTAL = 250_000_000
+HTTP_POST_BUFFER = 256 * 1024 * 1024
 ID = re.compile(r'[a-z0-9][a-z0-9-]*\Z')
 SHA = re.compile(r'(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
 ROOT_RULES = ('COMPOSITION_GUIDE.md', 'EDITORIAL_RULES.md', 'TONE_OF_VOICE.md')
@@ -77,13 +78,15 @@ class GitError(CollaborationError):
         super().__init__(message)
 
 
-def git(*args, repo=None, data=None, env=None, check=True):
+def git(*args, repo=None, data=None, env=None, check=True, config=None):
     environment = {k: v for k, v in os.environ.items()
                    if not k.startswith(('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX', 'GIT_OBJECT', 'GIT_ALTERNATE', 'GIT_CONFIG'))}
     environment.update(GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0')
     environment.update(env or {})
     command = ['git', '-c', 'core.hooksPath=' + os.devnull, '-c', 'core.fsmonitor=false',
                '-c', 'protocol.ext.allow=never']
+    for key, value in (config or {}).items():
+        command += ['-c', f'{key}={value}']
     if repo is not None:
         command += ['--git-dir', str(repo)]
     try:
@@ -96,6 +99,22 @@ def git(*args, repo=None, data=None, env=None, check=True):
     if check and result.returncode:
         raise GitError(result, action=str(args[0]) if args else None)
     return result
+
+
+def push(repo, remote, commit, branch):
+    arguments = ('push', remote, commit + ':refs/heads/' + branch)
+    try:
+        return git(*arguments, repo=repo)
+    except GitError as error:
+        detail = error.result.stderr.decode('utf-8', 'replace').lower()
+        if (urlsplit(remote).scheme != 'https' or 'rpc failed' not in detail
+                or not re.search(r'\bhttp 400\b', detail)):
+            raise
+    # Some servers/proxies reject chunked POSTs. Allocate a larger buffer only
+    # after this specific failure, and only for one retry of the same commit.
+    # Command-scoped settings leave both global and repository config intact.
+    print('Invio HTTP interrotto. Riprovo una volta con una modalità di trasferimento compatibile.', flush=True)
+    return git(*arguments, repo=repo, config={'http.postBuffer': HTTP_POST_BUFFER})
 
 
 def remote_address(value):
@@ -723,7 +742,7 @@ def register(args):
             new = {'sites.json': encoded(value)}
             author = identity(SimpleNamespace(**config['identity']))
             prepared = commit_snapshot(repo, commit, old, new, **author, message=f'Aggiunto sito {item["id"]}')
-            git('push', config['catalog'], prepared + ':refs/heads/' + config['branch'], repo=repo)
+            push(repo, config['catalog'], prepared, config['branch'])
     print('Sito aggiunto al catalogo. Gli altri collaboratori possono ora trovarlo; i permessi sono gestiti dal servizio Git.')
     return 0
 
@@ -794,7 +813,7 @@ def share(args):
         if outgoing:
             prepared = commit_snapshot(repository_path(root), commit, shared, merged, **author,
                                        message=message, prefix=state['path'])
-            git('push', state['remote'], prepared + ':refs/heads/' + state['branch'], repo=repository_path(root))
+            push(repository_path(root), state['remote'], prepared, state['branch'])
             commit = prepared
         state.update(base=commit, resolutions={})
         try:

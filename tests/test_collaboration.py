@@ -461,6 +461,63 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(before, self.working_files(self.marta))
 
 
+class CollaborationPushTests(unittest.TestCase):
+    remote = 'https://example.test/team/sites.git'
+    repo = Path('/internal/repository.git')
+    rpc_failure = subprocess.CompletedProcess(['git', 'push'], 1, b'',
+        b'error: RPC failed; HTTP 400 curl 22 The requested URL returned error: 400\n'
+        b'send-pack: unexpected disconnect while reading sideband packet\n'
+        b'fatal: the remote end hung up unexpectedly\nEverything up-to-date\n')
+
+    def test_successful_push_does_not_allocate_larger_buffer(self):
+        success = subprocess.CompletedProcess(['git', 'push'], 0, b'', b'')
+        with patch.object(c.subprocess, 'run', return_value=success) as run:
+            self.assertIs(c.push(self.repo, self.remote, 'abc123', 'main'), success)
+        run.assert_called_once()
+        self.assertNotIn('http.postBuffer=268435456', run.call_args.args[0])
+
+    def test_http_400_retries_same_commit_with_command_scoped_buffer(self):
+        success = subprocess.CompletedProcess(['git', 'push'], 0, b'', b'')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), patch.object(c.subprocess, 'run',
+                side_effect=[self.rpc_failure, success]) as run:
+            self.assertIs(c.push(self.repo, self.remote, 'abc123', 'main'), success)
+        self.assertEqual(run.call_count, 2)
+        first, retry = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(first[-3:], ['push', self.remote, 'abc123:refs/heads/main'])
+        position = retry.index('http.postBuffer=268435456')
+        self.assertEqual(retry[position - 1], '-c')
+        self.assertEqual(retry[:position - 1] + retry[position + 1:], first)
+        self.assertIn('Riprovo una volta', output.getvalue())
+
+    def test_failed_retry_still_reports_failure_despite_up_to_date_output(self):
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(c.subprocess, 'run',
+                return_value=self.rpc_failure) as run:
+            with self.assertRaises(c.GitError) as caught:
+                c.push(self.repo, self.remote, 'abc123', 'main')
+        self.assertEqual(run.call_count, 2)
+        self.assertIn('HTTP 400', str(caught.exception))
+        self.assertEqual(caught.exception.result.returncode, 1)
+
+    def test_other_errors_and_non_https_remotes_are_not_retried(self):
+        for remote, detail in (
+            (self.remote, b'fatal: Authentication failed'),
+            (self.remote, b'error: RPC failed; HTTP 403 curl 22'),
+            (self.remote, b'error: RPC failed; HTTP 500 curl 22'),
+            (self.remote, b'fatal: Could not resolve host: example.test'),
+            (self.remote, b'! [rejected] main -> main (non-fast-forward)'),
+            (self.remote, b'! [remote rejected] main -> main (protected branch hook declined)'),
+            ('git@example.test:team/sites.git', self.rpc_failure.stderr),
+            ('/local/sites.git', self.rpc_failure.stderr),
+        ):
+            with self.subTest(remote=remote, detail=detail):
+                failure = subprocess.CompletedProcess(['git', 'push'], 1, b'', detail)
+                with patch.object(c.subprocess, 'run', return_value=failure) as run:
+                    with self.assertRaises(c.GitError):
+                        c.push(self.repo, remote, 'abc123', 'main')
+                run.assert_called_once()
+
+
 class CollaborationInputTests(unittest.TestCase):
     def test_git_failure_reports_operation_and_original_cause(self):
         result = subprocess.CompletedProcess(['git', 'push'], 128, b'',
