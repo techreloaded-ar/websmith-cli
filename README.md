@@ -9,6 +9,21 @@ Per lavorare in più persone sullo stesso sito, leggere la
 [guida alla collaborazione](docs/COLLABORAZIONE.md): catalogo condiviso, copia locale,
 ricezione degli aggiornamenti e condivisione tramite richieste in italiano.
 
+## Documentazione operativa
+
+- [Installazione e primo utilizzo](docs/INSTALLAZIONE.md): requisiti, macOS/Linux,
+  Windows, nuovo sito, sito condiviso, aggiornamenti e installazione del progetto Python.
+- [Tutti i comandi e parametri](docs/COMANDI.md): sintassi, obbligatorietà,
+  valori predefiniti e note per ogni comando e azione, generati dalla CLI.
+- [Collaborazione](docs/COLLABORAZIONE.md): catalogo, primo download, aggiornamenti,
+  invio e gestione delle sovrapposizioni.
+
+Nel terminale: `websmith HELP` per la panoramica, `websmith HELP guida` per la
+guida completa con il riferimento dei parametri, `websmith COMANDO --help` per
+un comando. Per un'azione: `websmith collaboration get --help`.
+La documentazione del checkout può anticipare l'eseguibile pubblicato: controllare
+`websmith --version`; aggiornare le sole istruzioni non aggiunge nuovi comandi.
+
 ## Organizzazione del progetto
 
 | Percorso | Responsabilità |
@@ -38,6 +53,15 @@ gli eseguibili precedenti. Dopo una modifica alle sorgenti in `skills/` o
 python3 scripts/sync-legacy-instructions.py
 python3 scripts/sync-legacy-instructions.py --check
 ```
+
+Dopo una modifica alla CLI, aggiornare anche il riferimento dei comandi:
+
+```bash
+.venv/bin/python scripts/generate-cli-reference.py
+.venv/bin/python scripts/generate-cli-reference.py --check
+```
+
+Il riferimento viene generato sia per GitHub sia per `websmith HELP guida`.
 
 Il controllo è eseguito anche in CI. La pubblicazione della sola struttura delle
 skill non aggiorna il codice dei vecchi eseguibili: per installare le nuove
@@ -168,7 +192,7 @@ Dalla versione `0.1.0a2` puoi inizializzare una cartella vuota:
 websmith init
 ```
 
-Il comando chiede nome, identificativo, URL (può restare `https://example.test`),
+Il comando chiede nome, identificativo, URL (predefinito `http://www.nomesito.it`),
 lingua iniziale (`it` o `en`) e agente (`codex`, `claude` o `none`). Installa regole,
 istruzioni locali e un sito minimo con una homepage, un template e CSS.
 Non scarica contenuti e non pubblica nulla. Dati, email e logo di esempio vanno
@@ -467,7 +491,11 @@ Richiede Python 3.11+:
 
 ```bash
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -c requirements.lock .
+.venv/bin/python -m pip install -c requirements.lock -e .
+export WEBSMITH_RESOURCE_DIR="$PWD"
+export PYTHONPATH="$PWD/src"
+.venv/bin/python scripts/generate-cli-reference.py --check
+.venv/bin/python scripts/sync-legacy-instructions.py --check
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m pip install PyInstaller==6.16.0
 .venv/bin/python scripts/build-native.py

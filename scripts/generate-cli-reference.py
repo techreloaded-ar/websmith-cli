@@ -48,7 +48,7 @@ NOTES = {
     'collaboration register': 'Aggiorna il catalogo remoto: richiede un sito collegato e una prima versione già inviata con `put`.',
     'collaboration resolve': 'Registra la scelta soltanto per le versioni confrontate. Applicarla con `get` o, dopo il primo download, con `put`. Se una versione cambia, occorre confrontare nuovamente il file.',
     'inbox configure': 'Salva `.websmith/inbox.json`, senza password. I valori espliciti prevalgono su profilo, configurazione precedente e valori iniziali. Nel terminale interattivo permette di confermarli o cambiarli. Il profilo `techreloaded` è un alias di `shared`.',
-    'inbox fetch': 'Filtra per sito e destinatario; non equivale alla prova «c’è posta per me?» che legge tutta INBOX tramite lo script dedicato. Non segna messaggi come letti né li sposta o elimina. Salva bozze in `imports/inbox/SITE_ID/`. `--dry-run` legge solo intestazioni, senza scaricare allegati. La password viene dalla variabile configurata o da una richiesta protetta nel terminale.',
+    'inbox fetch': 'Filtra per sito e destinatario; non equivale alla prova «c’è posta per me?» che legge tutta INBOX tramite lo script dedicato. Non segna messaggi come letti né li sposta o elimina. Salva bozze in `drafts/inbox/IMPRONTA/UIDVALIDITY-UID/`, separate per casella e sito. `--dry-run` legge solo intestazioni, senza scaricare allegati. La password viene dalla variabile configurata o da una richiesta protetta nel terminale.',
     'import': 'La radice è la cartella corrente o `--site-root`; `--output` deve essere relativo, interno e nuovo. HTTP rispetta robots.txt e non esegue JavaScript. Con `--browser` servono un terminale interattivo e conferme delle pagine: `--single-page` e `--browser-headless` richiedono questa modalità. `--max-depth` e `--delay` regolano la scansione HTTP, non la selezione manuale nel browser. Chrome è il canale predefinito; per Chromium eseguire prima `browser-install`. Salva copie e rapporto senza convertire in Markdown né pubblicare.',
     'browser-install': 'Installa soltanto il Chromium usato dall’acquisizione browser. `--check` verifica il driver incluso senza scaricare Chromium. Non serve se si usa Chrome o Edge già installato.',
     'validate-family': 'Può scrivere HTML: normalmente valida e rigenera tutte le pagine con il prefisso di ID scelto. Con `--no-render` controlla sorgenti e HTML esistente senza rigenerarlo.',
@@ -86,7 +86,9 @@ def default_value(command, action):
     override = RUNTIME_DEFAULTS.get((command, action.dest))
     if override is not None:
         return override
-    if action.dest in {'site', 'site_root'}:
+    if action.dest == 'site_root':
+        return 'Cartella corrente per init/get/import; altrimenti ricerca del sito locale'
+    if action.dest == 'site':
         return 'Sito locale individuato o `--site-root` esplicito'
     if action.nargs == 0:
         return 'Disattivato' if isinstance(action, argparse._StoreTrueAction) else '—'
@@ -107,7 +109,9 @@ def generate():
              'Nei comandi che richiedono SITE come argomento, indicare il percorso assoluto del sito.', '',
              '| Comando | Scopo |', '| --- | --- |']
     for path, _parser, description in entries[1:]:
-        lines.append(f'| `websmith {" ".join(path)}` | {cell(description)} |')
+        command = ' '.join(path)
+        anchor = 'websmith-' + '-'.join(path).lower()
+        lines.append(f'| [`websmith {command}`](#{anchor}) | {cell(description)} |')
     for path, parser, description in entries:
         command = ' '.join(path)
         lines += ['', f'### {parser.prog if path else "Opzioni globali"}', '']
@@ -123,7 +127,7 @@ def generate():
                 label = ', '.join(f'`{option}`' for option in action.option_strings) or f'`{action.dest.upper()}`'
                 detail = action.help or ('Selettore del sito.' if action.dest == 'site' else '—')
                 if action.choices:
-                    detail += ' Valori: ' + ', '.join(f'`{choice}`' for choice in action.choices) + '.'
+                    detail = detail.rstrip('.') + '. Valori: ' + ', '.join(f'`{choice}`' for choice in action.choices) + '.'
                 lines.append(f'| {label} | {"Sì" if action.required else "No"} | {cell(default_value(command, action))} | {cell(detail)} |')
             lines.append('')
         if command in NOTES:

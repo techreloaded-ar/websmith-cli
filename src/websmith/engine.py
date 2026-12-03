@@ -3685,8 +3685,8 @@ def command_parse_component(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Websmith deterministic site tooling")
-    parser.add_argument("--site-root", type=Path, help="Independent site directory (before command)")
-    parser.add_argument("--version", action="version", version=f"websmith {__version__}")
+    parser.add_argument("--site-root", type=Path, help="Radice locale del sito; indicarla prima del comando")
+    parser.add_argument("--version", action="version", version=f"websmith {__version__}", help="Mostra la versione del programma ed esce")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     from .inbox import add_parser as add_inbox_parser
@@ -3699,17 +3699,17 @@ def build_parser() -> argparse.ArgumentParser:
     import_parser = subparsers.add_parser("import", help="Acquisisce un sito pubblico senza modificare i sorgenti Websmith")
     import_parser.add_argument("url", help="URL http/https iniziale")
     import_parser.add_argument("--output", help="Destinazione relativa nuova; predefinita imports/NOME-DOMINIO")
-    import_parser.add_argument("--max-pages", type=int, default=30)
-    import_parser.add_argument("--max-depth", type=int, default=3)
-    import_parser.add_argument("--max-assets", type=int, default=200)
-    import_parser.add_argument("--max-file-bytes", type=int, default=10_000_000)
-    import_parser.add_argument("--max-total-bytes", type=int, default=100_000_000)
-    import_parser.add_argument("--timeout", type=float, default=15)
+    import_parser.add_argument("--max-pages", type=int, default=30, help="Numero massimo di pagine; maggiore di zero")
+    import_parser.add_argument("--max-depth", type=int, default=3, help="Profondità massima dei collegamenti HTTP; zero acquisisce solo la pagina iniziale")
+    import_parser.add_argument("--max-assets", type=int, default=200, help="Numero massimo di risorse; maggiore di zero")
+    import_parser.add_argument("--max-file-bytes", type=int, default=10_000_000, help="Dimensione massima per file in byte; maggiore di zero")
+    import_parser.add_argument("--max-total-bytes", type=int, default=100_000_000, help="Dimensione totale massima in byte; maggiore di zero")
+    import_parser.add_argument("--timeout", type=float, default=15, help="Timeout delle richieste in secondi; maggiore di zero")
     import_parser.add_argument("--delay", type=float, default=0.25, help="Intervallo minimo fra richieste in secondi")
     import_parser.add_argument("--browser", action="store_true", help="Salva pagine confermate in una finestra del browser")
     import_parser.add_argument("--browser-headless", action="store_true", help="Avvia senza finestra, per prove tecniche; non risolve le verifiche del sito")
     import_parser.add_argument("--single-page", action="store_true", help="Con --browser termina dopo la prima pagina")
-    import_parser.add_argument("--browser-channel", choices=["chrome", "chromium", "msedge"], default="chrome")
+    import_parser.add_argument("--browser-channel", choices=["chrome", "chromium", "msedge"], default="chrome", help="Browser da usare con --browser")
     import_parser.set_defaults(func=command_import)
     from .import_browser import command_browser_install
     browser_install_parser = subparsers.add_parser("browser-install", help="Installa Chromium per l’acquisizione browser (facoltativo se Chrome è presente)")
@@ -3723,8 +3723,8 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--name", help="Nome del sito")
     init_parser.add_argument("--id", help="Identificativo del sito")
     init_parser.add_argument("--url", help="URL del sito; predefinito http://www.nomesito.it")
-    init_parser.add_argument("--language", choices=["it", "en"], help="Lingua iniziale")
-    init_parser.add_argument("--agent", choices=["codex", "claude", "none"], help="Agente da configurare")
+    init_parser.add_argument("--language", choices=["it", "en"], help="Lingua iniziale; predefinita it")
+    init_parser.add_argument("--agent", choices=["codex", "claude", "none"], help="Agente da configurare; proposto codex nel dialogo, none con --yes")
     init_parser.add_argument("--offline", action="store_true", help="Usa la copia esterna delle istruzioni già scaricata, senza rete")
     init_parser.set_defaults(func=command_init)
 
@@ -3735,32 +3735,32 @@ def build_parser() -> argparse.ArgumentParser:
     update_parser.set_defaults(func=command_update)
 
     inspect_parser = subparsers.add_parser("inspect", help="Esamina la struttura del sito senza scrivere file")
-    inspect_parser.add_argument("site", nargs="?", help="Website name under websites/")
+    inspect_parser.add_argument("site", nargs="?", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
     inspect_parser.set_defaults(func=command_inspect)
 
     validate_site_parser = subparsers.add_parser(
         "validate-site",
         help="Controlla il manifest websmith.yaml e le risorse locali dichiarate",
     )
-    validate_site_parser.add_argument("site", nargs="?", help="Website name under websites/")
+    validate_site_parser.add_argument("site", nargs="?", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
     validate_site_parser.set_defaults(func=command_validate_site)
 
     validate_parser = subparsers.add_parser(
         "validate-frontmatter",
         help="Controlla il front matter YAML delle pagine Markdown",
     )
-    validate_parser.add_argument("site", nargs="?", help="Website name under websites/")
+    validate_parser.add_argument("site", nargs="?", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
     validate_parser.set_defaults(func=command_validate_frontmatter)
 
     validate_page_parser = subparsers.add_parser(
         "validate-page",
         help="Controlla una singola pagina Markdown prima della generazione",
     )
-    validate_page_parser.add_argument("site", help="Website name under websites/")
-    validate_page_parser.add_argument("lang", help="Language declared by the site's websmith.yaml")
+    validate_page_parser.add_argument("site", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
+    validate_page_parser.add_argument("lang", help="Lingua dichiarata nel manifest del sito")
     validate_page_parser.add_argument(
         "page",
-        help="Page path, source stem, slug, or output path, for example prodotti/archetipo or archetipo-beta",
+        help="Percorso sorgente, nome senza estensione, slug o percorso di output della pagina",
     )
     validate_page_parser.set_defaults(func=command_validate_page)
 
@@ -3768,11 +3768,11 @@ def build_parser() -> argparse.ArgumentParser:
         "validate-pages",
         help="Controlla tutte le pagine Markdown prima della generazione",
     )
-    validate_pages_parser.add_argument("site", nargs="?", help="Website name under websites/")
+    validate_pages_parser.add_argument("site", nargs="?", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
     validate_pages_parser.add_argument(
         "--lang",
         default="all",
-        help="Language declared by the site's websmith.yaml, or all",
+        help="Lingua dichiarata nel manifest, oppure all per tutte",
     )
     validate_pages_parser.set_defaults(func=command_validate_pages)
 
@@ -3780,12 +3780,12 @@ def build_parser() -> argparse.ArgumentParser:
         "validate-family",
         help="Controlla e rigenera una famiglia di pagine multilingue per prefisso dell'ID",
     )
-    validate_family_parser.add_argument("family_id", help="Canonical family id, for example archetipo")
+    validate_family_parser.add_argument("family_id", help="Prefisso degli ID canonici delle pagine della famiglia")
     validate_family_parser.add_argument("--site", default=None)
     validate_family_parser.add_argument(
         "--no-render",
         action="store_true",
-        help="Validate sources and inspect existing HTML without regenerating outputs",
+        help="Valida i sorgenti e controlla l’HTML esistente senza rigenerarlo",
     )
     validate_family_parser.set_defaults(func=command_validate_family)
 
@@ -3793,15 +3793,15 @@ def build_parser() -> argparse.ArgumentParser:
         "resolve-page",
         help="Risale da un HTML generato al Markdown canonico",
     )
-    resolve_page_parser.add_argument("site", help="Website name under websites/")
-    resolve_page_parser.add_argument("output", help="Generated HTML output path under websites/<site>/web")
+    resolve_page_parser.add_argument("site", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
+    resolve_page_parser.add_argument("output", help="Percorso dell’HTML generato; se relativo parte dalla cartella di esecuzione")
     resolve_page_parser.set_defaults(func=command_resolve_page)
 
     sync_translations_parser = subparsers.add_parser(
         "sync-translations",
         help="Controlla le traduzioni configurate di una pagina",
     )
-    sync_translations_parser.add_argument("page_id", help="Canonical page id from Markdown frontmatter")
+    sync_translations_parser.add_argument("page_id", help="ID canonico della pagina nel frontmatter Markdown")
     sync_translations_parser.add_argument("--site", default=None)
     sync_translations_parser.set_defaults(func=command_sync_translations)
 
@@ -3809,9 +3809,9 @@ def build_parser() -> argparse.ArgumentParser:
         "parse-component",
         help="Analizza un blocco componente senza generare HTML",
     )
-    parse_component_parser.add_argument("site", help="Website name under websites/")
-    parse_component_parser.add_argument("file", help="Markdown file to inspect")
-    parse_component_parser.add_argument("component", help="Canonical component name, for example highlights-box-sx")
+    parse_component_parser.add_argument("site", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
+    parse_component_parser.add_argument("file", help="File Markdown interno al sito; se relativo parte dalla cartella di esecuzione")
+    parse_component_parser.add_argument("component", help="Nome canonico del componente nel catalogo del sito")
     parse_component_parser.set_defaults(func=command_parse_component)
 
     render_root_index_parser = subparsers.add_parser(
@@ -3822,7 +3822,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--site",
         
         default=None,
-        help="Website name under websites/ (default: techreloaded for compatibility)",
+        help="Nome storico sotto websites/ o percorso assoluto; se omesso usa il sito locale",
     )
     render_root_index_parser.set_defaults(func=command_render_root_index)
 
@@ -3830,29 +3830,29 @@ def build_parser() -> argparse.ArgumentParser:
         "render-index",
         help="(storico TechReloaded) Genera la homepage in web/ita/index.html",
     )
-    render_index_parser.add_argument("--lang", default="ita")
+    render_index_parser.add_argument("--lang", default="ita", help="Lingua della struttura storica TechReloaded")
     render_index_parser.set_defaults(func=command_render_index)
 
     render_page_parser = subparsers.add_parser(
         "render-page",
         help="Genera una pagina dal suo ID canonico nel percorso configurato",
     )
-    render_page_parser.add_argument("page_id", help="Canonical page id from Markdown frontmatter")
+    render_page_parser.add_argument("page_id", help="ID canonico della pagina nel frontmatter Markdown")
     render_page_parser.add_argument(
         "--site",
         
         default=None,
-        help="Website name under websites/ (default: techreloaded for compatibility)",
+        help="Nome storico sotto websites/ o percorso assoluto; se omesso usa il sito locale",
     )
     render_page_parser.add_argument(
         "--lang",
         default=None,
-        help="Language declared by the site's manifest (default: canonical language)",
+        help="Lingua dichiarata nel manifest; se omessa usa la lingua canonica",
     )
     render_page_parser.add_argument(
         "--all-langs",
         action="store_true",
-        help="Render every configured language that has a corresponding Markdown source",
+        help="Genera ogni lingua configurata con un sorgente Markdown corrispondente",
     )
     render_page_parser.set_defaults(func=command_render_page)
 
@@ -3860,36 +3860,36 @@ def build_parser() -> argparse.ArgumentParser:
         "render-archetipo",
         help="(storico TechReloaded) Genera la pagina Archetipo",
     )
-    render_archetipo_parser.add_argument("--lang", default="ita")
+    render_archetipo_parser.add_argument("--lang", default="ita", help="Lingua della struttura storica TechReloaded")
     render_archetipo_parser.set_defaults(func=command_render_archetipo)
 
     render_archetipo_beta_parser = subparsers.add_parser(
         "render-archetipo-beta",
         help="(storico TechReloaded) Genera la pagina beta di Archetipo",
     )
-    render_archetipo_beta_parser.add_argument("--lang", default="ita")
+    render_archetipo_beta_parser.add_argument("--lang", default="ita", help="Lingua della struttura storica TechReloaded")
     render_archetipo_beta_parser.set_defaults(func=command_render_archetipo_beta)
 
     render_documentazione_parser = subparsers.add_parser(
         "render-documentazione",
         help="(storico TechReloaded) Genera la documentazione di Archetipo",
     )
-    render_documentazione_parser.add_argument("--lang", default="ita")
+    render_documentazione_parser.add_argument("--lang", default="ita", help="Lingua della struttura storica TechReloaded")
     render_documentazione_parser.set_defaults(func=command_render_documentazione)
 
     render_team_parser = subparsers.add_parser(
         "render-team",
         help="(storico TechReloaded) Genera l'indice del team",
     )
-    render_team_parser.add_argument("--lang", default="ita")
+    render_team_parser.add_argument("--lang", default="ita", help="Lingua della struttura storica TechReloaded")
     render_team_parser.set_defaults(func=command_render_team)
 
     render_team_pages_parser = subparsers.add_parser(
         "render-team-pages",
         help="(storico TechReloaded) Genera le schede delle persone del team",
     )
-    render_team_pages_parser.add_argument("--lang", default="ita")
-    render_team_pages_parser.add_argument("--slug", help="Render only one team person slug", default=None)
+    render_team_pages_parser.add_argument("--lang", default="ita", help="Lingua della struttura storica TechReloaded")
+    render_team_pages_parser.add_argument("--slug", help="Genera solo la scheda della persona con questo slug", default=None)
     render_team_pages_parser.set_defaults(func=command_render_team_pages)
 
     help_parser = subparsers.add_parser(

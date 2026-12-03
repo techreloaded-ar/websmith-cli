@@ -1,5 +1,8 @@
 # Websmith — Funzionamento e flussi di lavoro
 
+Per le procedure operative consultare [installazione e primo utilizzo](INSTALLAZIONE.md)
+e il [riferimento completo dei comandi e parametri](COMANDI.md), generato dalla CLI.
+
 Aggiornato al 3 dicembre 2026. Riferimento: codice di websmith-cli 0.1.0a14. La presenza nel repository non implica che queste modifiche siano già disponibili nell'eseguibile scaricabile da GitHub.
 
 Questo documento descrive il funzionamento e le modalità operative di Websmith. Sostituisce la proposta di distribuzione del 21 ottobre 2026. Le funzionalità disponibili sono distinte dagli sviluppi ancora da realizzare.

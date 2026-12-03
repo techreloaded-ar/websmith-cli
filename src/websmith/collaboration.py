@@ -954,7 +954,7 @@ def add_parser(subparsers):
     actions = parser.add_subparsers(dest='collaboration_action', required=True)
     setup = actions.add_parser('configure', help='Configura il catalogo e la tua identità una volta per computer')
     setup.add_argument('--catalog', '--repository', dest='catalog', required=True, help='Indirizzo Git del repository comune websmith-sites')
-    setup.add_argument('--branch', default='main')
+    setup.add_argument('--branch', default='main', help='Ramo Git comune al catalogo e ai siti')
     setup.add_argument('--name', required=True, help='Il tuo nome')
     setup.add_argument('--email', required=True, help='La tua email')
     listing = actions.add_parser('list', help='Mostra i siti nel catalogo condiviso; avvia l’accesso guidato se necessario')

@@ -1,5 +1,8 @@
 # Lavorare sullo stesso sito con Websmith
 
+Prima di iniziare: [installazione](INSTALLAZIONE.md). Riferimento generale:
+[tutti i comandi e parametri](COMANDI.md).
+
 Giovanni e Marta lavorano su copie locali indipendenti di `miosito.it`.
 Websmith usa Git per scambiare i sorgenti e riconoscere le versioni, mentre
 l'agente presenta le operazioni in linguaggio naturale.
