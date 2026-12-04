@@ -1,4 +1,4 @@
-"""Make an installed CLI available in new user terminals after explicit init."""
+"""Configure user PATH during installation and record ownership for uninstall."""
 from __future__ import annotations
 
 import json

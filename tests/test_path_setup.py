@@ -1,4 +1,4 @@
-"""User PATH setup preserves profiles and runs only after successful CLI init."""
+"""User PATH setup preserves profiles and runs only through the installer."""
 import contextlib
 import io
 import os
@@ -115,8 +115,8 @@ class PathSetupTests(unittest.TestCase):
             self.configure()
             self.assertEqual(registry.SetValueEx.call_count, 1)
 
-    def test_cli_changes_path_only_after_successful_explicit_init(self):
-        for command, status, expected in [('init', 0, 1), ('init', 2, 0), ('get', 0, 0)]:
+    def test_site_commands_never_configure_path(self):
+        for command, status in [('init', 0), ('init', 2), ('get', 0)]:
             with self.subTest(command=command, status=status):
                 args = SimpleNamespace(command=command, site_root=None, func=lambda _: status)
                 parser = MagicMock()
@@ -125,7 +125,17 @@ class PathSetupTests(unittest.TestCase):
                      patch('websmith.prerequisites.check_startup'), \
                      patch.object(p, 'configure_user_path') as configure:
                     self.assertEqual(engine.main(), status)
-                self.assertEqual(configure.call_count, expected)
+                configure.assert_not_called()
+
+    def test_installer_handoff_configures_path_without_git_or_site(self):
+        with patch.object(engine.sys, 'argv', ['websmith', '--setup-path']), \
+             patch('websmith.prerequisites.check_startup') as startup, \
+             patch.object(p, 'configure_user_path') as configure, \
+             patch.object(engine, 'build_parser') as parser:
+            self.assertEqual(engine.main(), 0)
+        configure.assert_called_once_with()
+        startup.assert_not_called()
+        parser.assert_not_called()
 
 
 class ExecutableDirectoryTests(unittest.TestCase):

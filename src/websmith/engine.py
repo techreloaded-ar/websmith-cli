@@ -3971,6 +3971,12 @@ def available_manifest_sites() -> list[str]:
 
 
 def main() -> int:
+    # Private installer handoff. No site or Git setup is required to configure
+    # PATH immediately after setup.sh has installed the verified executable.
+    if sys.argv[1:] == ['--setup-path']:
+        from .path_setup import configure_user_path
+        configure_user_path()
+        return 0
     from .prerequisites import check_startup
     parser = build_parser()
     try:
@@ -3986,11 +3992,7 @@ def main() -> int:
     load_component_catalog.cache_clear()
     if args.command not in {"HELP", "help"} and hasattr(args, "site"):
         args.site = str(resolve_site_root(args.site))
-    result = args.func(args)
-    if args.command == 'init' and result == 0:
-        from .path_setup import configure_user_path
-        configure_user_path()
-    return result
+    return args.func(args)
 
 
 if __name__ == "__main__":

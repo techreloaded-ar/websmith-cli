@@ -147,7 +147,10 @@ restano disponibili. Il risultato è memorizzato sul computer, senza file nel si
 Su Linux sono supportate le distribuzioni compatibili con Ubuntu 22.04 o successive.
 I target Mac sono Intel e Apple Silicon.
 
-Se la cartella non è già nel PATH, aggiungere alla configurazione della shell:
+L'installer configura automaticamente il PATH utente per Bash e Zsh, senza
+duplicare le impostazioni. Riaprire il terminale dopo il comando `curl`.
+Per altre shell o profili non modificabili mostra le istruzioni manuali.
+Per applicare il PATH anche al terminale corrente, nell'installazione standard:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
@@ -169,7 +172,7 @@ curl -fsSL https://raw.githubusercontent.com/techreloaded-ar/websmith-cli/main/s
 Per aggiornare, rieseguire lo script. L'eseguibile precedente viene sostituito
 solo dopo download, checksum e verifica di avvio riusciti. Il checksum verifica
 la corrispondenza con gli asset della release, non è una firma indipendente.
-Lo script non modifica automaticamente il profilo della shell né crea siti.
+Lo script configura il profilo della shell e non crea siti.
 
 Su Windows scaricare `websmith-win32-x64.zip` dalla sezione Releases del repository,
 estrarre `websmith.exe` e aggiungere la sua cartella al PATH. Lo script Bash non
@@ -203,10 +206,8 @@ istruzioni locali e un sito minimo con una homepage, un template e CSS.
 Non scarica contenuti e non pubblica nulla. Dati, email e logo di esempio vanno
 personalizzati prima di un uso pubblico.
 
-Dal primo `init` riuscito, se necessario, Websmith aggiunge la cartella del proprio
-eseguibile al PATH utente, conservando i profili esistenti e senza duplicare la
-configurazione. Riapri il terminale per applicarla. Se il comando non è ancora
-disponibile, avvia `~/.local/bin/websmith init` (installazione standard macOS/Linux).
+Il PATH è configurato dall'installer eseguito con `curl`, prima di creare il sito.
+`init` non modifica il PATH né i profili della shell.
 
 Per disinstallare il programma autonomo usa `websmith uninstall`, oppure
 `websmith uninstall --dry-run` per vedere prima cosa rimuoverebbe. Il comando

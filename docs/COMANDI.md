@@ -301,7 +301,7 @@ websmith init [-h] [--yes] [--name NAME] [--id ID] [--url URL] [--language {it,e
 | `--agent` | No | `codex` proposto nel dialogo; `none` con `--yes` | Agente da configurare; proposto codex nel dialogo, none con --yes. Valori: `codex`, `claude`, `none`. |
 | `--offline` | No | Disattivato | Usa la copia esterna delle istruzioni già scaricata, senza rete |
 
-Richiede una cartella esistente, vuota oppure con un manifest valido. Nel terminale interattivo propone i valori; per l’uso senza dialogo indicare `--yes`. Preserva i file esistenti. Dopo un init riuscito configura il PATH utente dell’eseguibile installato se necessario (Bash, Zsh e Windows), senza duplicazioni: riaprire il terminale. Per il primo avvio si può usare il percorso completo dell’eseguibile. Per scaricare un sito del catalogo usare invece `collaboration get`.
+Richiede una cartella esistente, vuota oppure con un manifest valido. Nel terminale interattivo propone i valori; per l’uso senza dialogo indicare `--yes`. Preserva i file esistenti. Non modifica il PATH: su macOS/Linux viene configurato dall’installer eseguito con `curl`, poi occorre riaprire il terminale. Per scaricare un sito del catalogo usare invece `collaboration get`.
 
 
 ### websmith update

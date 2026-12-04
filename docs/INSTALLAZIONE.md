@@ -42,37 +42,31 @@ curl -fsSL https://raw.githubusercontent.com/techreloaded-ar/websmith-cli/main/s
 
 L'installer scarica il pacchetto della piattaforma dalla release GitHub indicata
 come corrente, verifica `SHA256SUMS` e l'avvio, poi installa `~/.local/bin/websmith`.
-Non crea siti e non cambia i profili della shell. Per il repository pubblico non
+Non crea siti. Per il repository pubblico non
 serve il login GitHub; se `gh` è disponibile e autenticato, l'installer lo usa.
 Il programma precedente viene sostituito soltanto dopo le verifiche.
 
-Se `websmith` non viene trovato, il primo `init` può essere avviato con il percorso
-completo, dalla cartella del sito:
-
-```bash
-~/.local/bin/websmith init
-```
-
-Dopo un `init` riuscito, Websmith aggiunge automaticamente al PATH utente la
-cartella del proprio eseguibile, se manca dal PATH corrente. Con Zsh aggiorna
+Dopo aver verificato e copiato l'eseguibile, l'installer aggiunge automaticamente
+la sua cartella al PATH utente, se manca dal PATH corrente. Con Zsh aggiorna
 `~/.zshrc` (rispetta `ZDOTDIR`); con Bash aggiorna `~/.bashrc` e il profilo di login
 in uso. Conserva il contenuto esistente e non duplica la configurazione nei
-successivi `init`. Riaprire il terminale per usare `websmith` da ogni cartella.
-La modifica avviene anche su siti già inizializzati, ma non dopo un `init` fallito
-o durante la preparazione interna di `get`. L'esecuzione dai sorgenti con
-`python -m websmith` non configura il PATH.
+successivi avvii dell'installer. Riaprire il terminale per usare `websmith` da
+ogni cartella: il comando `curl … | bash` non può modificare l'ambiente del
+terminale che lo esegue. Non è necessario creare un sito o eseguire `init`.
+`init` e `get` non modificano il PATH. Un download o un checksum non valido
+non modifica né l'eseguibile precedente né il PATH.
 
 Per altre shell, profili non scrivibili o collegamenti simbolici, Websmith mostra
 le istruzioni manuali senza interrompere l'inizializzazione. In Bash/Zsh la riga
-equivalente per l'installazione standard è:
+equivalente per l'installazione standard, applicabile anche al terminale corrente, è:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Su Windows si può avviare `init` con il percorso completo di `websmith.exe`:
-il comando aggiunge la sua cartella al PATH dell'utente nel registro, conservando
-le voci presenti. Chiudere e riaprire il terminale dopo la modifica.
+Su Windows lo script Bash non è supportato: estrarre il pacchetto ZIP e aggiungere
+la cartella di `websmith.exe` al PATH utente dalle impostazioni di Windows.
+Chiudere e riaprire il terminale dopo la modifica.
 
 Verificare l'eseguibile selezionato e la versione:
 
@@ -115,16 +109,9 @@ Select-String -Path .\SHA256SUMS -Pattern 'websmith-win32-x64.zip'
 ```
 
 Le impronte devono coincidere, indipendentemente da maiuscole e minuscole.
-Estrarre `websmith.exe` in una cartella dedicata. Dalla cartella del sito,
-avviare il primo `init` indicando il percorso completo dell'eseguibile:
-
-```powershell
-& "C:\Websmith\websmith.exe" init
-```
-
-Sostituire il percorso con quello scelto. Dopo un `init` riuscito, la cartella
-viene aggiunta al PATH utente. In alternativa aggiungerla dalle impostazioni
-di Windows. Aprire un nuovo terminale e verificare:
+Estrarre `websmith.exe` in una cartella dedicata e aggiungerla al PATH utente
+dalle impostazioni di Windows. `init` non modifica il PATH. Aprire un nuovo
+terminale e verificare:
 
 ```powershell
 Get-Command websmith

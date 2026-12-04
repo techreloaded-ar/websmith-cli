@@ -74,15 +74,16 @@ curl -fsSL https://raw.githubusercontent.com/techreloaded-ar/websmith-cli/main/s
 websmith --version
 ```
 
-Il programma è installato in `~/.local/bin`; aggiungere questa cartella al PATH se
-necessario. Servono Bash, curl (o gh autenticato), unzip, awk, mktemp e shasum o
+Il programma è installato in `~/.local/bin`; l'installer configura il PATH utente
+per Bash e Zsh. Riaprire il terminale per applicarlo. Servono Bash, curl (o gh autenticato), unzip, awk, mktemp e shasum o
 sha256sum. L'eseguibile autonomo non richiede Python o Node.js. L'installer non
 crea siti. `WEBSMITH_VERSION` sceglie il tag pubblicato (predefinito `latest`);
 `WEBSMITH_INSTALL_DIR` cambia la cartella del programma, non quella di un sito.
 Su Windows x64 scaricare `websmith-win32-x64.zip` e `SHA256SUMS` dalla stessa
 release, verificare SHA-256, estrarre `websmith.exe` e aggiungerne la cartella al PATH.
 
-Per un sito nuovo aprire una cartella vuota ed eseguire `websmith init`.
+Per un sito nuovo aprire una cartella vuota ed eseguire `websmith init`, che
+non modifica il PATH né i profili della shell.
 L'URL proposto è `http://www.nomesito.it`; `--yes` usa `none` come agente se non
 viene specificato `--agent`. Per un sito del catalogo eseguire invece
 `websmith collaboration get SITO` direttamente nella cartella locale scelta.
@@ -811,7 +812,7 @@ websmith init [-h] [--yes] [--name NAME] [--id ID] [--url URL] [--language {it,e
 | `--agent` | No | `codex` proposto nel dialogo; `none` con `--yes` | Agente da configurare; proposto codex nel dialogo, none con --yes. Valori: `codex`, `claude`, `none`. |
 | `--offline` | No | Disattivato | Usa la copia esterna delle istruzioni già scaricata, senza rete |
 
-Richiede una cartella esistente, vuota oppure con un manifest valido. Nel terminale interattivo propone i valori; per l’uso senza dialogo indicare `--yes`. Preserva i file esistenti. Dopo un init riuscito configura il PATH utente dell’eseguibile installato se necessario (Bash, Zsh e Windows), senza duplicazioni: riaprire il terminale. Per il primo avvio si può usare il percorso completo dell’eseguibile. Per scaricare un sito del catalogo usare invece `collaboration get`.
+Richiede una cartella esistente, vuota oppure con un manifest valido. Nel terminale interattivo propone i valori; per l’uso senza dialogo indicare `--yes`. Preserva i file esistenti. Non modifica il PATH: su macOS/Linux viene configurato dall’installer eseguito con `curl`, poi occorre riaprire il terminale. Per scaricare un sito del catalogo usare invece `collaboration get`.
 
 
 ### websmith update

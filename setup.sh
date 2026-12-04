@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the standalone CLI, never create or modify a website.
+# Install the standalone CLI and its user PATH; never modify a website.
 set -euo pipefail
 repo="techreloaded-ar/websmith-cli"
 version="${WEBSMITH_VERSION:-latest}"
@@ -56,6 +56,8 @@ cp "$tmp/websmith" "$staged"
 chmod 755 "$staged"
 mv -f "$staged" "$install_dir/websmith"
 echo "Websmith installato in $install_dir/websmith"
-case ":$PATH:" in *":$install_dir:"*) ;; *)
-  echo "Aggiungi al PATH la cartella $install_dir per eseguire websmith da ogni cartella." ;;
-esac
+# The installed executable owns quoting, shell profiles and uninstall metadata.
+# Use its full path: the calling terminal has not loaded the new PATH yet.
+if ! "$install_dir/websmith" --setup-path; then
+  echo "PATH non configurato automaticamente. Aggiungi al PATH utente la cartella $install_dir e riapri il terminale." >&2
+fi
