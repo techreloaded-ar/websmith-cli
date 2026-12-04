@@ -80,7 +80,7 @@ Da `0.1.0a13`, il primo accesso è guidato: si può chiedere a Codex «Usa Websm
 per aprire miosito.it». Il catalogo predefinito è nel file
 `src/websmith/resources/config/collaboration.json`, distribuito anche nel
 programma: `https://github.com/techreloaded-ar/websmith-sites.git`, ramo `main`.
-Una configurazione personale esistente viene mantenuta. `get` e `list` provano
+Una configurazione personale esistente viene mantenuta. `get`, `put` e `list` provano
 l'accesso disponibile; se il catalogo GitHub HTTPS richiede autenticazione,
 Websmith prepara GitHub CLI quando manca, apre il browser e riprende dopo
 l'autorizzazione. L'utente deve avere i permessi sul repository del gruppo.
@@ -108,12 +108,14 @@ mostrato da `list` oppure il dominio, senza schema. Senza argomento,
 il catalogo per scegliere il sito (in uso non interattivo, ripetere con il suo
 identificativo). I file esistenti sono conservati: le sovrapposizioni richiedono
 una scelta con `resolve` prima di applicare il download. Un sito diverso da quello
-già collegato viene rifiutato. Non occorre eseguire `init`, `connect` o `register`
+già collegato viene rifiutato. Non occorre eseguire `init` o `register`
 dopo il download. `get --dry-run` mostra le differenze senza collegare la cartella.
 
-Con il profilo predefinito `configure` non serve prima di `list` e `get`;
-`get` raccoglie l'identità se manca. Per collegare un sito locale esistente,
-configurare prima il catalogo e la propria identità. `status` controlla, `get`
+Con il profilo predefinito `configure` non serve prima di `list`, `get` e `put`;
+`get` e il primo `put` raccolgono l’identità se manca. Per condividere un sito
+locale esistente basta `put`: prepara il collegamento prima dell’invio.
+`put --dry-run` non salva un nuovo collegamento. Per rendere il nuovo sito
+visibile nel catalogo eseguire poi `register`. `status` controlla, `get`
 riceve e `put` condivide; le modifiche sovrapposte richiedono una scelta guidata
 prima di cambiare i sorgenti o inviare dati. La configurazione dei siti non viene
 trasferita implicitamente ad altri repository e l'eventuale Git usato direttamente
@@ -139,6 +141,9 @@ il checksum SHA-256 e installa `~/.local/bin/websmith`. Non richiede Python,
 Node.js, npm o Git. Servono Bash, curl, unzip e shasum oppure sha256sum.
 La funzione facoltativa `collaboration` richiede Git e l'accesso autorizzato
 ai repository del gruppo; non occorrono per generazione, revisione o controllo posta.
+Al primo avvio Websmith verifica Git: se manca o non si avvia, suggerisce di
+installarlo o ripristinarlo e di verificare `git --version`. Le funzioni locali
+restano disponibili. Il risultato è memorizzato sul computer, senza file nel sito.
 Su Linux sono supportate le distribuzioni compatibili con Ubuntu 22.04 o successive.
 I target Mac sono Intel e Apple Silicon.
 
@@ -197,6 +202,16 @@ lingua iniziale (`it` o `en`) e agente (`codex`, `claude` o `none`). Installa re
 istruzioni locali e un sito minimo con una homepage, un template e CSS.
 Non scarica contenuti e non pubblica nulla. Dati, email e logo di esempio vanno
 personalizzati prima di un uso pubblico.
+
+Dal primo `init` riuscito, se necessario, Websmith aggiunge la cartella del proprio
+eseguibile al PATH utente, conservando i profili esistenti e senza duplicare la
+configurazione. Riapri il terminale per applicarla. Se il comando non è ancora
+disponibile, avvia `~/.local/bin/websmith init` (installazione standard macOS/Linux).
+
+Per disinstallare il programma autonomo usa `websmith uninstall`, oppure
+`websmith uninstall --dry-run` per vedere prima cosa rimuoverebbe. Il comando
+preserva tutti i siti e le impostazioni personali e ripulisce il PATH gestito da
+Websmith quando la cartella dell'eseguibile non contiene altri programmi o file.
 
 Per eseguirlo senza domande:
 

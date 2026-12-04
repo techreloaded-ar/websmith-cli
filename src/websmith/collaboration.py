@@ -60,7 +60,9 @@ class GitError(CollaborationError):
     def __init__(self, result, action=None):
         self.result = result
         detail = result.stderr.decode('utf-8', 'replace').lower()
-        if any(word in detail for word in ('authentication', 'permission denied', 'could not read username',
+        if action == '--version':
+            message = 'Git è presente ma non riesce ad avviarsi. Completare l’installazione o la configurazione di Git sul computer prima di usare la condivisione.'
+        elif any(word in detail for word in ('authentication', 'permission denied', 'could not read username',
                                            'could not read password', 'repository not found', 'access denied',
                                            'write access', 'error: 403')):
             message = 'Accesso alla condivisione non riuscito. Verificare account, autorizzazioni e accesso Git sul computer.'
@@ -96,9 +98,13 @@ def git(*args, repo=None, data=None, env=None, check=True, config=None):
         result = subprocess.run([*command, *map(str, args)], input=data, capture_output=True,
                                 env=environment, timeout=90)
     except FileNotFoundError:
-        raise CollaborationError('Git non è disponibile sul computer. Completare la configurazione iniziale di Git prima di usare la condivisione.') from None
+        from .prerequisites import MISSING_GIT
+        raise CollaborationError(MISSING_GIT) from None
     except subprocess.TimeoutExpired:
-        raise CollaborationError('La condivisione non risponde. Riprovare dopo aver verificato connessione e accesso Git.') from None
+        action = str(args[0]) if args else 'git'
+        raise CollaborationError(f'L’operazione Git «{action}» ha superato il limite di 90 secondi. '
+                                 'Il lavoro locale è conservato. Verificare connessione e accesso Git; '
+                                 'se l’accesso funziona, il trasferimento potrebbe essere troppo lento.') from None
     if check and result.returncode:
         raise GitError(result, action=str(args[0]) if args else None)
     return result
@@ -142,7 +148,15 @@ def remote_address(value):
 
 
 def branch_name(value):
-    if not isinstance(value, str) or value.startswith('-') or git('check-ref-format', '--branch', value, check=False).returncode:
+    if not isinstance(value, str) or value.startswith('-'):
+        raise CollaborationError('Nome della versione condivisa non valido.')
+    result = git('check-ref-format', '--branch', value, check=False)
+    if result.returncode:
+        # A Git launcher can exist without a working installation (for example,
+        # macOS without developer tools). Do not misreport that as a bad branch.
+        git('--version')
+        if result.returncode != 128:
+            raise GitError(result, action='check-ref-format')
         raise CollaborationError('Nome della versione condivisa non valido.')
     return value
 
@@ -189,7 +203,7 @@ def settings(args):
             raise CollaborationError('La configurazione non può essere un collegamento simbolico.')
         if path.exists():
             raise CollaborationError('Il percorso della configurazione non è un file. Verificarlo prima di proseguire.')
-        if getattr(args, 'collaboration_action', None) in {'get', 'list'}:
+        if getattr(args, 'collaboration_action', None) in {'get', 'put', 'list'}:
             from .onboarding import default_settings
             return default_settings(args)
         raise CollaborationError('La collaborazione non è ancora configurata. Chiedere il collegamento al catalogo e usare «collaboration configure».')
@@ -227,14 +241,24 @@ def remove_repository(path):
     shutil.rmtree(path, onerror=retry_readonly)
 
 
-def fetch(repo, remote, branch):
+def fetch(repo, remote, branch, *, catalog_only=False):
     remote_address(remote)
     branch_name(branch)
     ref = 'refs/heads/' + branch
     output = git('ls-remote', '--heads', remote, ref, repo=repo).stdout
     if not output.strip():
         return None
-    git('fetch', '--no-tags', '--no-recurse-submodules', remote, ref, repo=repo)
+    if catalog_only:
+        # This mode is only for the disposable catalog repository. A named
+        # promisor remote lets cat-file/show retrieve sites.json on demand,
+        # without fetching site contents or the history needed by get/put.
+        git('config', '--local', 'remote.catalog.url', remote, repo=repo)
+        git('config', '--local', 'remote.catalog.promisor', 'true', repo=repo)
+        git('config', '--local', 'remote.catalog.partialclonefilter', 'blob:none', repo=repo)
+        git('fetch', '--no-tags', '--no-recurse-submodules', '--depth=1',
+            '--filter=blob:none', 'catalog', ref, repo=repo)
+    else:
+        git('fetch', '--no-tags', '--no-recurse-submodules', remote, ref, repo=repo)
     commit = git('rev-parse', '--verify', 'FETCH_HEAD^{commit}', repo=repo).stdout.decode().strip()
     if not SHA.fullmatch(commit):
         raise CollaborationError('La versione condivisa non è valida.')
@@ -287,7 +311,7 @@ def catalog_entries(repo, commit):
 
 def catalog(args):
     config = settings(args)
-    guided = getattr(args, 'collaboration_action', None) in {'get', 'list'}
+    guided = getattr(args, 'collaboration_action', None) in {'get', 'put', 'list'}
     if guided:
         args._opening_config = config
         path = config_path(args)
@@ -299,7 +323,8 @@ def catalog(args):
             from .onboarding import ensure_access
             ensure_access(args, repo, config)
         return [dict(site, remote=config['catalog'], branch=config['branch'])
-                for site in catalog_entries(repo, fetch(repo, config['catalog'], config['branch']))]
+                for site in catalog_entries(repo, fetch(repo, config['catalog'], config['branch'],
+                                                       catalog_only=True))]
 
 
 @dataclass
@@ -491,7 +516,7 @@ def repository_path(root):
 def state_for(root):
     path = checked_path(root, STATE)
     if not path.is_file():
-        raise CollaborationError('Questo sito non è collegato alla condivisione. Usare «collaboration connect» oppure scaricarlo con «collaboration get».')
+        raise CollaborationError('Questo sito non è collegato alla condivisione. Usare «collaboration put» per condividerlo oppure «collaboration get» per scaricarlo.')
     state = read_json(path)
     remote_address(state.get('remote'))
     branch_name(state.get('branch'))
@@ -638,33 +663,51 @@ def configure(args):
     return 0
 
 
-def connect(args):
-    root = site_root(args)
+@contextmanager
+def put_connection(args, root):
+    """Use the existing connection, or prepare one without committing a preview."""
+    from .onboarding import author_identity, ensure_access
+    if checked_path(root, STATE).exists():
+        state = state_for(root)
+        ensure_access(args, repository_path(root), dict(catalog=state['remote']))
+        yield state, None, None
+        return
+    from .engine import validate_site_manifest
+    data, errors = validate_site_manifest(str(root))
+    if errors:
+        raise CollaborationError('Correggere il manifest del sito prima di condividerlo.')
+    # Preflight declared paths and local files before preparing access or state.
+    raw = checked_path(root, manifest_path(root).relative_to(root).as_posix()).read_bytes()
+    local_snapshot(root, selection([raw]))
     config = settings(args)
-    with operation(root):
-        if checked_path(root, STATE).exists():
-            raise CollaborationError('Il sito è già collegato. Il collegamento esistente è stato conservato.')
-        from .engine import validate_site_manifest
-        data, errors = validate_site_manifest(str(root))
-        if errors:
-            raise CollaborationError('Correggere il manifest del sito prima di collegarlo alla condivisione.')
-        repo = repository_path(root)
-        if repo.exists():
-            raise CollaborationError('Esiste già una preparazione locale della condivisione. Verificarla prima di riprovare.')
-        init_repo(repo)
-        try:
-            remote = config['catalog']
-            branch = config['branch']
-            fetch(repo, remote, branch)
-            state = dict(version=1, site_id=data['site']['id'], remote=remote, branch=branch,
-                         path=site_directory(data['site']['id']), base=None, resolutions={},
-                         identity=identity(SimpleNamespace(**config['identity'])))
-            write_plan(root, {STATE: encoded(state)})
-        except Exception:
+    personal_path = config_path(args)
+    previous = personal_path.read_bytes() if personal_path.exists() else None
+    repo = repository_path(root)
+    if repo.exists():
+        raise CollaborationError('Esiste già una preparazione locale della condivisione. Verificarla prima di riprovare.')
+    init_repo(repo)
+    try:
+        ensure_access(args, repo, config)
+        author = author_identity(args, config) if not args.dry_run else config.get('identity', {})
+        state = dict(version=1, site_id=data['site']['id'], remote=config['catalog'], branch=config['branch'],
+                     path=site_directory(data['site']['id']), base=None, resolutions={}, identity=author)
+        yield state, config, previous
+    finally:
+        if not checked_path(root, STATE).exists():
             remove_repository(repo)
-            raise
-    print('Sito collegato. Il lavoro locale è conservato. Usa «status» per confrontarlo o «put» per condividerlo.')
-    return 0
+
+
+def save_put_connection(args, root, state, config, previous):
+    if config is None:
+        return
+    # Save the connection only after a real comparison, so conflicts can be
+    # resolved and failed uploads retried using this exact repository/identity.
+    write_plan(root, {STATE: encoded(state)}, expected={STATE: None})
+    personal = dict(config, identity=state['identity'])
+    if personal != config or previous is None:
+        path = config_path(args)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_plan(path.parent, {path.name: encoded(personal)}, expected={path.name: previous})
 
 
 def matches_site(site, value):
@@ -901,12 +944,13 @@ def receive(args, root, state):
 
 def put(args):
     root = site_root(args)
-    with operation(root):
-        state = state_for(root)
+    with operation(root), put_connection(args, root) as (state, config, previous):
         if state.get('initializing'):
             raise CollaborationError('Completare il primo download con «collaboration get» prima di condividere il lavoro.')
         commit, base, local, shared, merged, conflicts = plan(root, state)
         if conflicts:
+            if not args.dry_run:
+                save_put_connection(args, root, state, config, previous)
             report_conflicts(root, base, local, shared, conflicts, save=not args.dry_run)
             return 1
         validate_snapshot(merged, state['site_id'])
@@ -920,6 +964,7 @@ def put(args):
         message = args.message or f'Modifiche al sito {state["site_id"]}'
         if not message.strip() or '\0' in message:
             raise CollaborationError('Scrivere una breve descrizione delle modifiche.')
+        save_put_connection(args, root, state, config, previous)
         if outgoing:
             prepared = commit_snapshot(repository_path(root), commit, shared, merged, **author,
                                        message=message, prefix=state['path'])
@@ -953,7 +998,7 @@ def resolve(args):
 
 
 def command_collaboration(args):
-    actions = dict(configure=configure, list=list_sites, get=get, connect=connect,
+    actions = dict(configure=configure, list=list_sites, get=get,
                    register=register, status=status, put=put, resolve=resolve)
     try:
         return actions[args.collaboration_action](args)
@@ -987,12 +1032,14 @@ def add_parser(subparsers):
     receiving.add_argument('--name', help='Nome con cui firmare le modifiche; chiesto una sola volta se mancante')
     receiving.add_argument('--email', help='Email con cui firmare le modifiche; chiesta una sola volta se mancante')
     receiving.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
-    connection = actions.add_parser('connect', help='Collega un sito locale esistente al suo repository condiviso')
     actions.add_parser('register', help='Aggiunge il sito collegato al catalogo condiviso')
     actions.add_parser('status', help='Mostra il lavoro locale e gli aggiornamenti degli altri')
-    sending = actions.add_parser('put', help='Condivide il lavoro e l’output già presente, ricevendo gli aggiornamenti compatibili')
-    sending.add_argument('--dry-run', action='store_true', help='Mostra le differenze senza cambiare sorgenti o inviare modifiche; aggiorna solo la cache Git interna')
+    sending = actions.add_parser('put', help='Collega il sito se necessario e condivide lavoro e output, ricevendo gli aggiornamenti compatibili')
+    sending.add_argument('--dry-run', action='store_true', help='Mostra le differenze senza cambiare sorgenti, salvare un nuovo collegamento o inviare modifiche; può aggiornare la cache Git interna')
     sending.add_argument('--message', help='Breve descrizione delle modifiche')
+    sending.add_argument('--name', help='Nome dell’autore per il primo collegamento; riutilizzato se già configurato')
+    sending.add_argument('--email', help='Email dell’autore per il primo collegamento; riutilizzata se già configurata')
+    sending.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
     resolution = actions.add_parser('resolve', help='Registra una scelta per un file modificato da più persone')
     resolution.add_argument('path', help='Percorso del file rispetto alla radice del sito')
     resolution.add_argument('--use', choices=['local', 'shared'], required=True, help='Versione locale o condivisa; prima confrontare entrambe')

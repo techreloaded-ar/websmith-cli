@@ -3734,6 +3734,11 @@ def build_parser() -> argparse.ArgumentParser:
     update_parser.add_argument("--offline", action="store_true", help="Usa la copia esterna delle istruzioni già scaricata, senza rete")
     update_parser.set_defaults(func=command_update)
 
+    from .uninstall import command_uninstall
+    uninstall_parser = subparsers.add_parser('uninstall', help='Disinstalla l’eseguibile e il PATH gestito da Websmith, conservando i siti')
+    uninstall_parser.add_argument('--dry-run', action='store_true', help='Mostra eseguibile e modifiche al PATH senza rimuoverli')
+    uninstall_parser.set_defaults(func=command_uninstall)
+
     inspect_parser = subparsers.add_parser("inspect", help="Esamina la struttura del sito senza scrivere file")
     inspect_parser.add_argument("site", nargs="?", help="Nome storico sotto websites/ oppure percorso assoluto del sito")
     inspect_parser.set_defaults(func=command_inspect)
@@ -3966,15 +3971,26 @@ def available_manifest_sites() -> list[str]:
 
 
 def main() -> int:
+    from .prerequisites import check_startup
     parser = build_parser()
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+    except SystemExit:
+        check_startup()
+        raise
+    if args.command != 'uninstall':
+        check_startup()
     global EXPLICIT_SITE_ROOT
     EXPLICIT_SITE_ROOT = args.site_root.resolve() if args.site_root else None
     load_site_config.cache_clear()
     load_component_catalog.cache_clear()
     if args.command not in {"HELP", "help"} and hasattr(args, "site"):
         args.site = str(resolve_site_root(args.site))
-    return args.func(args)
+    result = args.func(args)
+    if args.command == 'init' and result == 0:
+        from .path_setup import configure_user_path
+        configure_user_path()
+    return result
 
 
 if __name__ == "__main__":

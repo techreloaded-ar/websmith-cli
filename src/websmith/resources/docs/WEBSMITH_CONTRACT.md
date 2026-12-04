@@ -173,7 +173,7 @@ and proposals when modified locally. Managed guide references use the same
 refresh-and-backup policy. During layout migration, `.local.md` files move to
 `local-skills/`; explicit path references are updated with original bytes backed up.
 `update --dry-run` writes nothing. By default, update checks published GitHub releases (including prereleases).
-`collaboration get` and `list` can bootstrap access from the bundled
+`collaboration get`, `put` and `list` can bootstrap access from the bundled
 `resources/config/collaboration.json` team profile, or `--team-config` / `WEBSMITH_TEAM_CONFIG`.
 Existing personal configuration takes precedence. GitHub HTTPS authentication reuses
 working Git access; otherwise it uses GitHub CLI with a browser/device flow. Missing
@@ -192,6 +192,12 @@ nonempty directories preserve local files, stop on overlaps and allow `resolve`
 followed by `get` even before the manifest is installed. Instructions are prepared
 in a temporary directory, preserving existing local machine files, then applied
 with the snapshot. Initial `get --dry-run` saves no connection or resolutions.
+
+The first `put` prepares GitHub access and author identity, connects the local
+site and sends its snapshot. Existing connections retain their repository and
+author. Initial `put --dry-run` saves no connection, identity or resolutions.
+Conflicts and failed uploads retain the connection for resolution and retry.
+There is no standalone connection command; `register` remains explicit.
 
 The separate `collaboration` commands use Git to share site sources. A single repository, websmith-sites, owns
 the root sites.json catalog and one sites/SITE_ID subtree per site. Catalog entries

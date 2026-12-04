@@ -48,6 +48,7 @@ websmith validate-pages               # controlla tutte le pagine
 websmith render-page home --all-langs # genera una pagina in tutte le lingue
 websmith render-root-index            # genera l'ingresso alle lingue
 websmith update --dry-run             # mostra cosa cambierebbe un aggiornamento
+websmith uninstall --dry-run          # anteprima della disinstallazione del programma
 websmith inbox fetch                  # scarica le bozze Markdown dalla posta
 websmith import https://www.esempio.it
 ```
@@ -91,6 +92,13 @@ La collaborazione richiede Git e un account abilitato al repository.
 L'autoaggiornamento del binario riguarda macOS/Linux autonomi; Windows e Python
 richiedono l'installazione della nuova versione. Le istruzioni si aggiornano
 separatamente: non aggiungono comandi a un vecchio programma.
+
+`websmith uninstall --dry-run` mostra il piano di disinstallazione;
+`websmith uninstall` rimuove l'eseguibile autonomo in uso e il PATH gestito da
+Websmith. Conserva siti, HTML, istruzioni locali, configurazione e cache. Se la
+cartella contiene altri programmi o file conserva il PATH. Su Windows la rimozione
+del file avviene dopo l'uscita del comando. Riaprire il terminale dopo la rimozione.
+Per installazioni Python usare `python -m pip uninstall websmith-cli`.
 
 La guida per tutte le piattaforme e per lo sviluppo Python è in
 [docs/INSTALLAZIONE.md](https://github.com/techreloaded-ar/websmith-cli/blob/main/docs/INSTALLAZIONE.md).
@@ -142,11 +150,17 @@ ma nei nuovi siti non viene creato.
 
 ## Collaborazione sul sito
 
+Al primo avvio Websmith verifica che Git sia disponibile e funzionante, anche
+con `--help` o `--version`. Se manca, suggerisce l'installazione e il controllo
+con `git --version`; se non si avvia, invita a ripristinarlo. Le funzioni locali
+restano disponibili. L'avviso viene memorizzato nella cache del computer e non
+si ripete a ogni comando. GitHub CLI e il login guidato non installano Git.
+
 Puoi chiedere
 all'agente «Quali siti sono disponibili?», «Voglio lavorare su miosito.it»,
 «Ci sono aggiornamenti degli altri?» oppure «Condividi le mie modifiche».
 La skill `collaboration` guida il lavoro senza richiedere comandi Git all'utente.
-Da `0.1.0a13`, `get` e `list` usano il profilo del gruppo distribuito con il
+Da `0.1.0a13`, `get`, `put` e `list` usano il profilo del gruppo distribuito con il
 programma quando manca la configurazione personale. Il primo accesso GitHub
 HTTPS avvia il browser se necessario e può preparare automaticamente GitHub CLI.
 L'utente completa l'autorizzazione con il proprio account. Nome ed email si
@@ -166,9 +180,8 @@ websmith collaboration get
 websmith collaboration put --message "Aggiornata la pagina contatti"
 ```
 
-`configure` serve per la configurazione esplicita, per esempio prima di collegare
-un sito locale esistente; non è richiesto prima di `list` e `get` con il profilo
-distribuito. Eseguire `get` dalla cartella locale in cui lavorare: accetta
+`configure` serve per scegliere esplicitamente un altro repository o ramo;
+non è richiesto prima di `list`, `get` e `put` con il profilo distribuito. Eseguire `get` dalla cartella locale in cui lavorare: accetta
 l'identificativo del catalogo o il dominio senza schema e scarica direttamente
 qui. Senza argomento aggiorna il sito collegato; al primo utilizzo mostra il
 catalogo e permette la scelta (senza terminale interattivo, ripetere con il sito
@@ -176,7 +189,7 @@ scelto). I file esistenti sono conservati e le sovrapposizioni richiedono
 `resolve` e poi `get`, anche quando manca ancora il manifest locale. Un sito
 diverso da quello già collegato viene rifiutato. Nessuna sottocartella viene creata.
 
-Non occorre eseguire `init`, `connect` o `register` sul sito appena scaricato.
+Non occorre eseguire `init` o `register` sul sito appena scaricato.
 `collab` è un alias equivalente a `collaboration`.
 
 | Azione | Argomenti e opzioni |
@@ -184,9 +197,8 @@ Non occorre eseguire `init`, `connect` o `register` sul sito appena scaricato.
 | `list` | `--no-login` |
 | `get [SITO]` | `SITO` facoltativo; `--dry-run`, `--agent codex\|claude\|none` (predefinito `codex`), `--name NOME`, `--email EMAIL`, `--offline`, `--no-login` |
 | `status` | Nessuna opzione specifica. |
-| `put` | `--dry-run`, `--message TESTO` (predefinito `Modifiche al sito IDENTIFICATIVO`). |
+| `put` | `--dry-run`, `--message TESTO` (predefinito `Modifiche al sito IDENTIFICATIVO`), `--name NOME`, `--email EMAIL`, `--no-login`. |
 | `configure` | Obbligatori: `--repository URL` (alias `--catalog`), `--name NOME`, `--email EMAIL`; facoltativo `--branch RAMO` (predefinito `main`). |
-| `connect` | Collega il sito locale esistente senza inviarlo; richiede configurazione personale. |
 | `register` | Aggiunge al catalogo il sito già collegato. |
 | `resolve FILE` | `--use local\|shared` obbligatorio; registra la scelta, poi applicarla con `get` o `put`. |
 
@@ -211,8 +223,10 @@ inviare modifiche, aggiornando solo la cache Git interna. Gli aggiornamenti
 compatibili sono combinati; le sovrapposizioni conservano i file e richiedono
 una scelta per le versioni confrontate. La skill spiega confronto e risoluzione.
 
-Il responsabile collega un sito esistente con `collaboration connect` e lo
-aggiunge al catalogo con `collaboration register`. Le opzioni complete sono in
+Il primo `collaboration put` prepara accesso, identità e collegamento e invia il
+sito esistente. `put --dry-run` non salva il collegamento o l’identità.
+`collaboration register` aggiunge poi il sito al catalogo e resta separato.
+I collegamenti esistenti sono riutilizzati senza cambiarne repository o autore. Le opzioni complete sono in
 `websmith collaboration --help` e `websmith collaboration AZIONE --help`.
 Sono necessari Git installato, un repository comune e accessi autorizzati;
 Websmith non crea account o credenziali. Il catalogo non assegna permessi.
@@ -524,15 +538,15 @@ Nei comandi che richiedono SITE come argomento, indicare il percorso assoluto de
 | [`websmith collaboration configure`](#websmith-collaboration-configure) | Configura il catalogo e la tua identità una volta per computer |
 | [`websmith collaboration list`](#websmith-collaboration-list) | Mostra i siti nel catalogo condiviso; avvia l’accesso guidato se necessario |
 | [`websmith collaboration get`](#websmith-collaboration-get) | Scarica il sito o riceve gli aggiornamenti nella cartella corrente, conservando il lavoro locale |
-| [`websmith collaboration connect`](#websmith-collaboration-connect) | Collega un sito locale esistente al suo repository condiviso |
 | [`websmith collaboration register`](#websmith-collaboration-register) | Aggiunge il sito collegato al catalogo condiviso |
 | [`websmith collaboration status`](#websmith-collaboration-status) | Mostra il lavoro locale e gli aggiornamenti degli altri |
-| [`websmith collaboration put`](#websmith-collaboration-put) | Condivide il lavoro e l’output già presente, ricevendo gli aggiornamenti compatibili |
+| [`websmith collaboration put`](#websmith-collaboration-put) | Collega il sito se necessario e condivide lavoro e output, ricevendo gli aggiornamenti compatibili |
 | [`websmith collaboration resolve`](#websmith-collaboration-resolve) | Registra una scelta per un file modificato da più persone |
 | [`websmith import`](#websmith-import) | Acquisisce un sito pubblico senza modificare i sorgenti Websmith |
 | [`websmith browser-install`](#websmith-browser-install) | Installa Chromium per l’acquisizione browser (facoltativo se Chrome è presente) |
 | [`websmith init`](#websmith-init) | Inizializza Websmith nella cartella corrente senza sovrascrivere file |
 | [`websmith update`](#websmith-update) | Aggiorna Websmith da GitHub e le regole del sito, conservando i file locali |
+| [`websmith uninstall`](#websmith-uninstall) | Disinstalla l’eseguibile e il PATH gestito da Websmith, conservando i siti |
 | [`websmith inspect`](#websmith-inspect) | Esamina la struttura del sito senza scrivere file |
 | [`websmith validate-site`](#websmith-validate-site) | Controlla il manifest websmith.yaml e le risorse locali dichiarate |
 | [`websmith validate-frontmatter`](#websmith-validate-frontmatter) | Controlla il front matter YAML delle pagine Markdown |
@@ -555,7 +569,7 @@ Nei comandi che richiedono SITE come argomento, indicare il percorso assoluto de
 ### Opzioni globali
 
 ```text
-websmith [-h] [--site-root SITE_ROOT] [--version] {inbox,collaboration,collab,import,browser-install,init,update,inspect,validate-site,validate-frontmatter,validate-page,validate-pages,validate-family,resolve-page,sync-translations,parse-component,render-root-index,render-index,render-page,render-archetipo,render-archetipo-beta,render-documentazione,render-team,render-team-pages,HELP,help} ...
+websmith [-h] [--site-root SITE_ROOT] [--version] {inbox,collaboration,collab,import,browser-install,init,update,uninstall,inspect,validate-site,validate-frontmatter,validate-page,validate-pages,validate-family,resolve-page,sync-translations,parse-component,render-root-index,render-index,render-page,render-archetipo,render-archetipo-beta,render-documentazione,render-team,render-team-pages,HELP,help} ...
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -617,7 +631,7 @@ Filtra per sito e destinatario; non equivale alla prova «c’è posta per me?»
 Sceglie siti condivisi, riceve aggiornamenti e condivide il lavoro con il team.
 
 ```text
-websmith collaboration [-h] [--config CONFIG] [--team-config TEAM_CONFIG] {configure,list,get,connect,register,status,put,resolve} ...
+websmith collaboration [-h] [--config CONFIG] [--team-config TEAM_CONFIG] {configure,list,get,register,status,put,resolve} ...
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
@@ -643,7 +657,7 @@ websmith collaboration configure [-h] --catalog CATALOG [--branch BRANCH] --name
 | `--name` | Sì | — | Il tuo nome |
 | `--email` | Sì | — | La tua email |
 
-Verifica l’accesso prima di salvare la configurazione personale. Nome ed email attribuiscono i commit e non sono credenziali. Il profilo distribuito permette già `list` e il primo `get` senza questa configurazione esplicita.
+Verifica l’accesso prima di salvare la configurazione personale. Nome ed email attribuiscono i commit e non sono credenziali. Il profilo distribuito permette già `list` e il primo `get` o `put` senza questa configurazione esplicita.
 
 
 ### websmith collaboration list
@@ -680,17 +694,6 @@ websmith collaboration get [-h] [--dry-run] [--agent {codex,claude,none}] [--off
 Usa direttamente la cartella corrente (o `--site-root` esplicito), anche se contiene file, senza chiedere una destinazione o creare una sottocartella. Senza SITO aggiorna il collegamento esistente oppure mostra il catalogo. Senza terminale interattivo occorre ripetere con l’identificativo scelto. Rifiuta un sito diverso da quello collegato. Conserva le sovrapposizioni per `resolve`, poi `get`, anche prima che il manifest sia installato. `--agent`, `--offline`, `--name` e `--email` servono alla preparazione iniziale; `--offline` non elimina il download Git. `--dry-run` non salva il collegamento o le scelte. Riceve anche `web/` e consente bozze senza frontmatter.
 
 
-### websmith collaboration connect
-
-Collega un sito locale esistente al suo repository condiviso.
-
-```text
-websmith collaboration connect [-h]
-```
-
-Richiede un sito con manifest valido e una configurazione personale con identità. Conserva il lavoro locale, non invia file e non sostituisce un collegamento esistente.
-
-
 ### websmith collaboration register
 
 Aggiunge il sito collegato al catalogo condiviso.
@@ -715,18 +718,21 @@ Confronta le versioni senza applicare aggiornamenti o inviare lavoro. Può aggio
 
 ### websmith collaboration put
 
-Condivide il lavoro e l’output già presente, ricevendo gli aggiornamenti compatibili.
+Collega il sito se necessario e condivide lavoro e output, ricevendo gli aggiornamenti compatibili.
 
 ```text
-websmith collaboration put [-h] [--dry-run] [--message MESSAGE]
+websmith collaboration put [-h] [--dry-run] [--message MESSAGE] [--name NAME] [--email EMAIL] [--no-login]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
 | --- | --- | --- | --- |
-| `--dry-run` | No | Disattivato | Mostra le differenze senza cambiare sorgenti o inviare modifiche; aggiorna solo la cache Git interna |
+| `--dry-run` | No | Disattivato | Mostra le differenze senza cambiare sorgenti, salvare un nuovo collegamento o inviare modifiche; può aggiornare la cache Git interna |
 | `--message` | No | `Modifiche al sito IDENTIFICATIVO` | Breve descrizione delle modifiche |
+| `--name` | No | Identità personale o Git; richiesta al primo collegamento | Nome dell’autore per il primo collegamento; riutilizzato se già configurato |
+| `--email` | No | Identità personale o Git; richiesta al primo collegamento | Email dell’autore per il primo collegamento; riutilizzata se già configurata |
+| `--no-login` | No | Disattivato | Non aprire il browser né preparare GitHub CLI |
 
-Invia sorgenti e output già presente nel percorso del manifest (normalmente `web/`), integrando gli aggiornamenti compatibili. Non rigenera HTML e non impone validazione editoriale o frontmatter. `--dry-run` non invia nulla. I conflitti conservano le copie; completare il primo `get` prima di inviare.
+Al primo invio prepara accesso GitHub, identità e collegamento usando la configurazione personale o il profilo del gruppo. `--name` e `--email` servono al primo collegamento; `--no-login` evita il login guidato. Conserva repository e autore dei collegamenti esistenti. `--dry-run` non salva un nuovo collegamento, identità o risoluzioni. Conflitti e invii falliti conservano il collegamento per risolvere o riprovare. `register` resta separato. Invia sorgenti e output già presente nel percorso del manifest (normalmente `web/`), integrando gli aggiornamenti compatibili. Non rigenera HTML e non impone validazione editoriale o frontmatter. `--dry-run` non invia nulla. I conflitti conservano le copie; completare il primo `get` prima di inviare.
 
 
 ### websmith collaboration resolve
@@ -805,7 +811,7 @@ websmith init [-h] [--yes] [--name NAME] [--id ID] [--url URL] [--language {it,e
 | `--agent` | No | `codex` proposto nel dialogo; `none` con `--yes` | Agente da configurare; proposto codex nel dialogo, none con --yes. Valori: `codex`, `claude`, `none`. |
 | `--offline` | No | Disattivato | Usa la copia esterna delle istruzioni già scaricata, senza rete |
 
-Richiede una cartella esistente, vuota oppure con un manifest valido. Nel terminale interattivo propone i valori; per l’uso senza dialogo indicare `--yes`. Preserva i file esistenti. Per scaricare un sito del catalogo usare invece `collaboration get`.
+Richiede una cartella esistente, vuota oppure con un manifest valido. Nel terminale interattivo propone i valori; per l’uso senza dialogo indicare `--yes`. Preserva i file esistenti. Dopo un init riuscito configura il PATH utente dell’eseguibile installato se necessario (Bash, Zsh e Windows), senza duplicazioni: riaprire il terminale. Per il primo avvio si può usare il percorso completo dell’eseguibile. Per scaricare un sito del catalogo usare invece `collaboration get`.
 
 
 ### websmith update
@@ -822,6 +828,21 @@ websmith update [-h] [--dry-run] [--offline]
 | `--offline` | No | Disattivato | Usa la copia esterna delle istruzioni già scaricata, senza rete |
 
 Aggiorna programma e istruzioni; fuori da un sito aggiorna solo il programma. `--dry-run` non scrive nel sito o nella cache né sostituisce il binario. `--offline` esclude la rete e usa le istruzioni già disponibili. Le proposte da integrare possono restare aperte anche con uscita 0.
+
+
+### websmith uninstall
+
+Disinstalla l’eseguibile e il PATH gestito da Websmith, conservando i siti.
+
+```text
+websmith uninstall [-h] [--dry-run]
+```
+
+| Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
+| --- | --- | --- | --- |
+| `--dry-run` | No | Disattivato | Mostra eseguibile e modifiche al PATH senza rimuoverli |
+
+Rimuove soltanto l’eseguibile autonomo in uso e la configurazione PATH riconosciuta come aggiunta da Websmith. Conserva siti, HTML, istruzioni locali, configurazione personale e cache. Se la cartella dell’eseguibile contiene altri file, conserva il PATH. Su Windows la rimozione è differita all’uscita del comando; se il file resta dopo un minuto, rimuoverlo manualmente. `--dry-run` mostra il piano senza rimuovere o modificare file e PATH. Non richiede una cartella sito. Per installazioni Python usare `python -m pip uninstall websmith-cli` nel relativo ambiente.
 
 
 ### websmith inspect
@@ -1089,12 +1110,12 @@ Scorciatoia storica specifica di TechReloaded: richiede quella struttura e può 
 Panoramica: cosa puoi fare, prompt per l'agente e comandi (HELP guida per la guida completa).
 
 ```text
-websmith HELP [-h] [{HELP,browser-install,collab,collaboration,guida,help,import,inbox,init,inspect,parse-component,render-archetipo,render-archetipo-beta,render-documentazione,render-index,render-page,render-root-index,render-team,render-team-pages,resolve-page,sync-translations,update,validate-family,validate-frontmatter,validate-page,validate-pages,validate-site}]
+websmith HELP [-h] [{HELP,browser-install,collab,collaboration,guida,help,import,inbox,init,inspect,parse-component,render-archetipo,render-archetipo-beta,render-documentazione,render-index,render-page,render-root-index,render-team,render-team-pages,resolve-page,sync-translations,uninstall,update,validate-family,validate-frontmatter,validate-page,validate-pages,validate-site}]
 ```
 
 | Parametro | Obbligatorio | Valore predefinito | Significato e valori ammessi |
 | --- | --- | --- | --- |
-| `TOPIC` | No | Panoramica dei comandi e prompt per l’agente | Comando di cui mostrare tutte le opzioni, oppure guida per la guida completa. Valori: `HELP`, `browser-install`, `collab`, `collaboration`, `guida`, `help`, `import`, `inbox`, `init`, `inspect`, `parse-component`, `render-archetipo`, `render-archetipo-beta`, `render-documentazione`, `render-index`, `render-page`, `render-root-index`, `render-team`, `render-team-pages`, `resolve-page`, `sync-translations`, `update`, `validate-family`, `validate-frontmatter`, `validate-page`, `validate-pages`, `validate-site`. |
+| `TOPIC` | No | Panoramica dei comandi e prompt per l’agente | Comando di cui mostrare tutte le opzioni, oppure guida per la guida completa. Valori: `HELP`, `browser-install`, `collab`, `collaboration`, `guida`, `help`, `import`, `inbox`, `init`, `inspect`, `parse-component`, `render-archetipo`, `render-archetipo-beta`, `render-documentazione`, `render-index`, `render-page`, `render-root-index`, `render-team`, `render-team-pages`, `resolve-page`, `sync-translations`, `uninstall`, `update`, `validate-family`, `validate-frontmatter`, `validate-page`, `validate-pages`, `validate-site`. |
 
 Alias: `help`. `HELP guida` mostra la guida completa; `HELP COMANDO` mostra l’aiuto del comando. Per un’azione annidata usare direttamente, per esempio, `websmith collaboration get --help`.
 

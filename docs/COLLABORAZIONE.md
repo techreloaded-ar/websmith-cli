@@ -35,6 +35,11 @@ websmith collaboration status
 websmith collaboration get
 ```
 
+`list` consulta il catalogo senza scaricare la cronologia del repository. Sui
+server che supportano il download parziale, tra i contenuti dei file riceve solo
+`sites.json`, evitando di trasferire i siti e le loro immagini. Se il server non
+supporta questa funzione, Git riceve i file della sola versione corrente.
+
 `get techreloaded` scarica direttamente nella cartella corrente e la collega al
 sito. Non crea sottocartelle e non chiede una destinazione. `get` senza argomento
 riceve gli aggiornamenti del sito già collegato; al primo utilizzo mostra il
@@ -48,7 +53,7 @@ sorgenti e le copie per il confronto. Usare `resolve FILE --use local|shared` e
 poi ripetere `get`. Anche una cartella senza manifest può completare questo
 flusso. Il collegamento viene conservato per riprendere la risoluzione.
 Un sito diverso da quello già collegato viene rifiutato: usare una cartella
-separata. Non occorre eseguire `init`, `connect` o `register` dopo il download.
+separata. Non occorre eseguire `init` o `register` dopo il download.
 
 `status` confronta le versioni senza modificare i contenuti; `get` riceve gli
 aggiornamenti compatibili e conserva il lavoro locale. `websmith update`
@@ -64,17 +69,16 @@ Sintassi: `websmith collaboration [OPZIONI-COMUNI] AZIONE [OPZIONI-AZIONE]`.
 | `list` | Elenca i siti registrati nel catalogo. | `--no-login` |
 | `get [SITO]` | Scarica o aggiorna il sito nella cartella corrente e lo collega. | `SITO` facoltativo: identificativo oppure dominio senza schema; `--dry-run`, `--agent codex\|claude\|none`, `--name NOME`, `--email EMAIL`, `--offline`, `--no-login` |
 | `status` | Confronta lavoro locale e versione condivisa senza cambiare i sorgenti. | Nessuna opzione specifica. |
-| `put` | Integra gli aggiornamenti compatibili e invia le modifiche locali. | `--dry-run`, `--message TESTO` |
+| `put` | Collega il sito se necessario, integra gli aggiornamenti compatibili e invia le modifiche locali. | `--dry-run`, `--message TESTO`, `--name NOME`, `--email EMAIL`, `--no-login` |
 | `configure` | Salva catalogo, ramo e identità personali, verificando l'accesso Git. | Obbligatori: `--repository URL` (alias `--catalog`), `--name NOME`, `--email EMAIL`; facoltativo: `--branch RAMO` (predefinito `main`). |
-| `connect` | Collega un sito locale esistente al repository configurato, senza inviarlo. | Nessuna opzione specifica; richiede la configurazione personale. |
 | `register` | Aggiunge al catalogo il sito già collegato. | Nessuna opzione specifica. |
 | `resolve FILE` | Registra quale versione usare per un file in conflitto. | `FILE`: percorso dalla radice del sito; obbligatorio `--use local\|shared`. Poi eseguire `get` o `put` per applicare la scelta. |
 
 | Opzione | Posizione e significato |
 | --- | --- |
 | `--config FILE` | Prima dell'azione: usa una configurazione personale alternativa. |
-| `--team-config FILE` | Prima dell'azione: seleziona il profilo iniziale del gruppo per `list` e `get`; una configurazione personale esistente prevale. |
-| `--site-root CARTELLA` | Opzione globale prima di `collaboration`: seleziona un sito locale per `connect`, `register`, `status`, `get`, `put` e `resolve`. |
+| `--team-config FILE` | Prima dell'azione: seleziona il profilo iniziale del gruppo per `list`, `get` e `put`; una configurazione personale esistente prevale. |
+| `--site-root CARTELLA` | Opzione globale prima di `collaboration`: seleziona un sito locale per `register`, `status`, `get`, `put` e `resolve`. |
 | `--help` | Mostra l'aiuto del gruppo o della singola azione: `websmith collaboration --help` oppure `websmith collaboration get --help`. |
 
 Per `get`, la radice locale è sempre la cartella corrente (o quella indicata
@@ -91,7 +95,7 @@ usa `Modifiche al sito IDENTIFICATIVO`.
 
 Le azioni sono sottocomandi, distinti dalle opzioni che iniziano con `--`.
 Il lavoro quotidiano usa `list`, `get`, `status` e `put`;
-`configure`, `connect` e `register` servono alla preparazione iniziale,
+`configure` permette una configurazione esplicita; `register` aggiunge il sito al catalogo dopo il primo invio,
 mentre `resolve` serve quando le modifiche si sovrappongono.
 
 ## Preparazione iniziale del responsabile
@@ -121,7 +125,9 @@ La scelta di un sito in Websmith organizza il lavoro e non costituisce una
 separazione dei permessi. Anche la cache Git interna può contenere oggetti degli
 altri siti; la cartella di lavoro mostra soltanto quello selezionato.
 
-Sul computer di Giovanni configurare il repository comune una volta:
+Con il profilo del gruppo, il primo `put` prepara automaticamente accesso GitHub,
+identità e collegamento. Per usare un altro repository o ramo si può configurare
+esplicitamente il computer di Giovanni una volta:
 
 ```bash
 websmith collaboration configure --repository https://github.com/ORGANIZZAZIONE/websmith-sites.git --name "Giovanni" --email giovanni@example.test
@@ -130,7 +136,6 @@ websmith collaboration configure --repository https://github.com/ORGANIZZAZIONE/
 Dalla cartella del sito locale esistente:
 
 ```bash
-websmith collaboration connect
 websmith collaboration put --dry-run
 websmith collaboration put --message "Prima versione condivisa"
 websmith collaboration register
@@ -138,7 +143,16 @@ websmith collaboration register
 
 Gli indirizzi e le email degli esempi vanno sostituiti. La versione Git condivisa
 predefinita è `main`; `configure --branch` permette di cambiarla per tutti i siti.
-`connect` usa il repository e l’identità già configurati, senza chiedere un altro URL.
+`put` usa la configurazione personale oppure il profilo del gruppo. Nome ed
+email possono essere indicati con `--name` e `--email` al primo collegamento;
+`--no-login` evita il login guidato. Dopo il collegamento usa sempre repository
+e identità salvati per il sito. `put --dry-run` non salva collegamento, identità
+o risoluzioni e non invia file. `register` resta separato.
+
+Al primo `put`, in caso di conflitti viene conservato il collegamento per usare
+`resolve` e ripetere `put`. Se l’invio fallisce, collegamento e copie di recupero
+permettono di riprovare senza perdere i sorgenti. Il comando separato di
+collegamento è stato rimosso; il collegamento effettivo avviene con il primo invio.
 Il dominio da cui riconoscere il sito è quello del manifest `.websmith/websmith.yaml` (oppure `websmith.yaml` nei siti precedenti).
 
 ## Primo accesso di Marta
@@ -168,7 +182,7 @@ repository di sviluppo e `resources/config/collaboration.json` nel programma.
 Contiene URL e ramo di `https://github.com/techreloaded-ar/websmith-sites.git`.
 Per un'altra configurazione iniziale usare `collaboration --team-config FILE`
 oppure `WEBSMITH_TEAM_CONFIG`; la configurazione personale esistente prevale.
-`--no-login` su `get` e `list` impedisce apertura del browser e installazione di gh.
+`--no-login` su `get`, `put` e `list` impedisce apertura del browser e installazione di gh.
 
 Marta apre la cartella preparata in Codex o Claude. Le skill sono installate nel
 sito e le successive richieste possono essere quelle della tabella iniziale.

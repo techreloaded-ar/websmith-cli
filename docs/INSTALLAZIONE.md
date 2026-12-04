@@ -23,6 +23,15 @@ repository del gruppo. Chrome o Edge servono solo per l'importazione browser;
 in alternativa si può installare Chromium con `websmith browser-install`.
 Codex o Claude sono facoltativi e vanno installati e autenticati separatamente.
 
+Al primo avvio, anche con `--help` o `--version`, Websmith verifica che Git sia
+disponibile e riesca ad avviarsi. Se manca o non funziona, mostra un avviso con
+il collegamento all'[installazione di Git](https://git-scm.com/install/) e invita
+a riaprire il terminale e verificare `git --version`. Il controllo non installa
+Git e non blocca le funzioni locali. Il risultato è conservato nella cache
+personale del computer, senza creare file nel sito. L'avviso non viene ripetuto
+a ogni comando; il controllo riconosce l'installazione di Git e riprova un Git
+non funzionante per rilevarne il ripristino.
+
 ## macOS e Linux x64
 
 Dal terminale:
@@ -37,12 +46,33 @@ Non crea siti e non cambia i profili della shell. Per il repository pubblico non
 serve il login GitHub; se `gh` è disponibile e autenticato, l'installer lo usa.
 Il programma precedente viene sostituito soltanto dopo le verifiche.
 
-Se `websmith` non viene trovato, aggiungere questa riga al profilo della propria
-shell (`~/.zshrc` per zsh, oppure il profilo usato da Bash) e riaprire il terminale:
+Se `websmith` non viene trovato, il primo `init` può essere avviato con il percorso
+completo, dalla cartella del sito:
+
+```bash
+~/.local/bin/websmith init
+```
+
+Dopo un `init` riuscito, Websmith aggiunge automaticamente al PATH utente la
+cartella del proprio eseguibile, se manca dal PATH corrente. Con Zsh aggiorna
+`~/.zshrc` (rispetta `ZDOTDIR`); con Bash aggiorna `~/.bashrc` e il profilo di login
+in uso. Conserva il contenuto esistente e non duplica la configurazione nei
+successivi `init`. Riaprire il terminale per usare `websmith` da ogni cartella.
+La modifica avviene anche su siti già inizializzati, ma non dopo un `init` fallito
+o durante la preparazione interna di `get`. L'esecuzione dai sorgenti con
+`python -m websmith` non configura il PATH.
+
+Per altre shell, profili non scrivibili o collegamenti simbolici, Websmith mostra
+le istruzioni manuali senza interrompere l'inizializzazione. In Bash/Zsh la riga
+equivalente per l'installazione standard è:
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+Su Windows si può avviare `init` con il percorso completo di `websmith.exe`:
+il comando aggiunge la sua cartella al PATH dell'utente nel registro, conservando
+le voci presenti. Chiudere e riaprire il terminale dopo la modifica.
 
 Verificare l'eseguibile selezionato e la versione:
 
@@ -85,8 +115,16 @@ Select-String -Path .\SHA256SUMS -Pattern 'websmith-win32-x64.zip'
 ```
 
 Le impronte devono coincidere, indipendentemente da maiuscole e minuscole.
-Estrarre `websmith.exe` in una cartella dedicata e aggiungerla al PATH utente dalle
-impostazioni di Windows. Aprire un nuovo terminale e verificare:
+Estrarre `websmith.exe` in una cartella dedicata. Dalla cartella del sito,
+avviare il primo `init` indicando il percorso completo dell'eseguibile:
+
+```powershell
+& "C:\Websmith\websmith.exe" init
+```
+
+Sostituire il percorso con quello scelto. Dopo un `init` riuscito, la cartella
+viene aggiunta al PATH utente. In alternativa aggiungerla dalle impostazioni
+di Windows. Aprire un nuovo terminale e verificare:
 
 ```powershell
 Get-Command websmith
@@ -99,6 +137,34 @@ scaricare e verificare il nuovo ZIP, quindi sostituire l'eseguibile quando non �
 in esecuzione. `websmith update` può aggiornare le istruzioni, ma non sostituisce
 un eseguibile Windows in uso. Gli eseguibili non hanno ancora firma digitale;
 SHA-256 verifica la corrispondenza con gli asset della release.
+
+## Disinstallare Websmith
+
+Da qualsiasi cartella, anche senza un sito:
+
+```bash
+websmith uninstall --dry-run
+websmith uninstall
+```
+
+Il comando rimuove l'eseguibile autonomo in uso e i blocchi PATH aggiunti da
+Websmith nei profili Bash/Zsh; su Windows rimuove soltanto la voce PATH di cui
+Websmith ha registrato l'aggiunta. Conserva i percorsi impostati manualmente.
+Se la cartella dell'eseguibile contiene altri programmi o file, conserva il PATH
+anche quando è stato aggiunto da Websmith, per mantenerli disponibili.
+I profili collegati simbolicamente e i blocchi modificati dall'utente restano
+invariati. Riaprire il terminale dopo la disinstallazione.
+
+Su Windows la rimozione dell'eseguibile in uso viene affidata a PowerShell ed
+eseguita dopo l'uscita del comando. Se il file resta presente dopo un minuto,
+chiudere eventuali altri processi Websmith e rimuoverlo manualmente.
+
+Siti, HTML generato, `.websmith/`, `local-skills/`, configurazione personale e
+cache vengono conservati. `--dry-run` mostra il piano senza rimuovere eseguibile
+o modificare file e PATH. Il comando non richiede Git né accesso alla rete.
+Per un'installazione Python usare `python -m pip uninstall websmith-cli`
+nell'ambiente Python in cui è installato; il comando Websmith non rimuove Python
+né i sorgenti del progetto.
 
 ## Creare un nuovo sito
 
@@ -154,6 +220,10 @@ di ripetere `get IDENTIFICATIVO` con la scelta dell'utente.
 
 Se necessario il primo accesso GitHub apre il browser per l'autorizzazione e
 prepara GitHub CLI. L'account deve avere accesso al repository del gruppo.
+Non occorre fare il login GitHub da terminale in anticipo. Git deve invece essere
+già installato e funzionante: verificare con `git --version`. La preparazione
+automatica di GitHub CLI non installa Git. Se Git manca o non riesce ad avviarsi,
+completarne l'installazione prima di ripetere `websmith collab list`.
 Nome ed email per firmare le modifiche sono richiesti se mancanti; si possono
 passare a `get` con `--name` e `--email`. I file già presenti vengono conservati:
 le sovrapposizioni richiedono confronto e `resolve`, poi `get`. Un sito diverso
@@ -172,7 +242,9 @@ websmith collaboration put --message "Aggiornata la pagina contatti"
 Il trasferimento include `web/` e consente bozze senza frontmatter. `put` non
 genera HTML e non esegue operazioni sull'hosting; eventuali automazioni del
 repository seguono la configurazione del responsabile. Per preparare un sito
-locale da aggiungere al catalogo, consultare [la procedura del responsabile](COLLABORAZIONE.md#preparazione-iniziale-del-responsabile).
+locale da aggiungere al catalogo usare `put`, che prepara anche il collegamento,
+poi `register`. `put --dry-run` non salva il collegamento o l’identità.
+Consultare [la procedura del responsabile](COLLABORAZIONE.md#preparazione-iniziale-del-responsabile).
 
 ## Aggiornare programma e istruzioni
 

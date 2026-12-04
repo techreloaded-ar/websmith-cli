@@ -415,14 +415,16 @@ collegato; al primo utilizzo mostra il catalogo per scegliere. Non crea
 sottocartelle e non chiede una destinazione. Conserva i file esistenti e ferma
 le sovrapposizioni per consentire il confronto e la scelta con `resolve`, poi
 `get`. Rifiuta un sito diverso da quello già collegato. Prepara anche le istruzioni
-dell'agente: non serve eseguire `init`, `connect` o `register` dopo il download.
+dell'agente: non serve eseguire `init` o `register` dopo il download.
 `get --dry-run` mostra le differenze anche al primo utilizzo senza collegare la
 cartella. `status` confronta e `put` integra gli aggiornamenti compatibili e invia
 il lavoro locale. La forma abbreviata è `websmith collab`.
 
-`configure`, `connect` e `register` servono alla preparazione di un sito locale
-esistente; `list` e `get` possono invece usare il profilo del gruppo già
-distribuito con Websmith. L'[elenco completo delle azioni e delle opzioni](COLLABORAZIONE.md#azioni-e-opzioni-di-collaboration)
+`put` prepara automaticamente accesso e collegamento di un sito locale esistente;
+`put --dry-run` non salva il collegamento. `configure` resta disponibile per
+configurazioni esplicite e `register` aggiunge il sito al catalogo dopo l’invio.
+`list`, `get` e `put` possono usare il profilo del gruppo già distribuito con
+Websmith. L'[elenco completo delle azioni e delle opzioni](COLLABORAZIONE.md#azioni-e-opzioni-di-collaboration)
 descrive parametri, valori predefiniti e gestione dei conflitti.
 
 ### Condivisione e hosting
@@ -447,7 +449,7 @@ Come percorso di collaborazione resta proposto: rami di lavoro, pull request, re
 | Tre guide esterne copiate da `init` | Implementate nel codice locale; distribuzione da verificare nella release utilizzata. |
 | Aggiornamento delle istruzioni dei siti già inizializzati | `websmith update` sostituisce le tre basi e conserva i `.local.md`; propone separatamente gli aggiornamenti ai punti di ingresso personalizzati. |
 | Catalogo centrale e download guidato dei siti | `collaboration configure`, `list`, `get` e `register`; un solo repository websmith-sites, catalogo nella radice e cartelle sites/IDENTIFICATIVO. |
-| Sincronizzazione Git e gestione guidata dei conflitti | `collaboration connect`, `status`, `get`, `put`, `resolve`; copie locali protette e confronto delle tre versioni. |
+| Sincronizzazione Git e gestione guidata dei conflitti | `collaboration status`, `get`, `put`, `resolve`; copie locali protette e confronto delle tre versioni. |
 | Controlli, build completa e deployment automatico dei siti | Da configurare e verificare per il sito pilota. |
 
 Restano da definire il sito e l'hosting del pilota, i permessi di modifica e pubblicazione, la gestione delle versioni Websmith usate in CI, l’integrazione delle proposte nelle guide personalizzate e il recupero da un deployment parziale. La collaborazione usa un solo repository websmith-sites per il catalogo e tutti i siti. Accesso iniziale e permessi richiedono la configurazione del servizio Git. La funzionalità è disponibile nel codice locale e richiede una release che la includa.

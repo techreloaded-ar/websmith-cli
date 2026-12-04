@@ -42,7 +42,6 @@ class CollaborationTests(unittest.TestCase):
         (self.giovanni / 'media/shared.bin').write_bytes(b'original\x00image')
         for config, name in [(self.config_g, 'Giovanni'), (self.config_m, 'Marta')]:
             self.ok('configure', config=config, catalog=str(self.catalog), name=name, email=name.lower() + '@example.test')
-        self.ok('connect', self.giovanni)
         self.ok('put', self.giovanni)
         self.ok('register', self.giovanni)
         self.marta.mkdir()
@@ -86,6 +85,124 @@ class CollaborationTests(unittest.TestCase):
         self.edit(self.giovanni, 'Riga 5.', 'Testo di Giovanni.')
         self.edit(self.marta, 'Riga 5.', 'Testo di Marta.')
         self.ok('put', self.giovanni)
+
+    def new_site(self, name='new local site'):
+        root = self.root / name
+        root.mkdir()
+        self.ok_cli(root, 'init', '--yes', '--id', 'nuovo', '--name', 'Nuovo sito',
+                    '--url', 'https://nuovo.test', '--agent', 'none', '--offline')
+        return root
+
+    def test_first_put_uses_team_profile_and_saves_connection_without_registering(self):
+        root = self.new_site()
+        profile = self.root / 'team-put.json'
+        profile.write_bytes(c.encoded(dict(version=1, catalog=str(self.remote), branch='main')))
+        personal = self.root / 'new-author.json'
+        self.ok_cli(root, 'collaboration', '--config', personal, '--team-config', profile,
+                    'put', '--name', 'Nuova autrice', '--email', 'autrice@example.test',
+                    '--message', 'Primo invio')
+        state = c.state_for(root)
+        self.assertEqual(state['site_id'], 'nuovo')
+        self.assertEqual(state['identity'], dict(name='Nuova autrice', email='autrice@example.test'))
+        self.assertEqual(json.loads(personal.read_bytes())['identity'], state['identity'])
+        self.assertTrue(c.has_blob(self.remote, state['base'], 'sites/nuovo/' + c.MANIFEST))
+        self.assertNotIn('nuovo', [s['id'] for s in c.catalog_entries(self.remote, state['base'])])
+        self.ok('register', root, config=personal)
+        self.assertIn('nuovo', self.ok('list', config=personal))
+
+    def test_first_put_preview_needs_no_author_and_saves_no_connection(self):
+        root = self.new_site()
+        profile = self.root / 'team-preview.json'
+        profile.write_bytes(c.encoded(dict(version=1, catalog=str(self.remote), branch='main')))
+        personal = self.root / 'preview-author.json'
+        before, head = self.working_files(root), self.head()
+        with patch('websmith.onboarding.author_identity') as author:
+            output = self.ok('put', root, config=personal, team_config=profile, dry_run=True)
+        author.assert_not_called()
+        self.assertIn('Anteprima', output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertEqual(head, self.head())
+        self.assertFalse(personal.exists())
+        self.assertFalse((root / c.STATE).exists())
+        self.assertFalse((root / c.REPO).exists())
+        self.ok('put', root)
+
+    def test_first_put_failed_access_preserves_sources_and_configuration(self):
+        root = self.new_site()
+        before = self.working_files(root)
+        config, head = self.config_g.read_bytes(), self.head()
+        with patch('websmith.onboarding.ensure_access', side_effect=c.CollaborationError('Accesso interrotto')):
+            result, output = self.invoke('put', root)
+        self.assertEqual(result, 2, output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertEqual(config, self.config_g.read_bytes())
+        self.assertEqual(head, self.head())
+        self.assertFalse((root / c.STATE).exists())
+        self.assertFalse((root / c.REPO).exists())
+
+    def test_first_put_shares_drafts_and_generated_output(self):
+        root = self.new_site()
+        draft = root / 'contents/it/stories/bozza.md'
+        draft.parent.mkdir(parents=True)
+        draft.write_bytes(b'# Bozza senza frontmatter')
+        (root / 'web/index.html').write_bytes(b'<html>Output esistente</html>')
+        self.ok('put', root)
+        commit = c.state_for(root)['base']
+        self.assertEqual(c.blob(self.remote, commit, 'sites/nuovo/contents/it/stories/bozza.md'), draft.read_bytes())
+        self.assertEqual(c.blob(self.remote, commit, 'sites/nuovo/web/index.html'), b'<html>Output esistente</html>')
+
+    def test_first_put_rejects_bad_configuration_before_preparing_access(self):
+        root = self.new_site()
+        manifest = root / c.MANIFEST
+        data = yaml.safe_load(manifest.read_bytes())
+        del data['site']['name']
+        manifest.write_text(yaml.safe_dump(data), encoding='utf-8')
+        before, head = self.working_files(root), self.head()
+        with patch('websmith.onboarding.ensure_access') as access:
+            result, output = self.invoke('put', root)
+        access.assert_not_called()
+        self.assertEqual(result, 2, output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertEqual(head, self.head())
+        self.assertFalse((root / c.STATE).exists())
+
+    def test_first_put_conflicts_can_be_resolved_without_sending_or_changing_sources(self):
+        root = self.root / 'unlinked copy'
+        shutil.copytree(self.marta, root, ignore=lambda folder, names:
+                        ['collaboration'] if Path(folder) == self.marta / '.websmith' else [])
+        self.edit(root, 'Riga 3.', 'Una nuova versione locale.')
+        before, head = self.working_files(root), self.head()
+        result, output = self.invoke('put', root)
+        self.assertEqual(result, 1, output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertEqual(head, self.head())
+        self.assertIsNone(c.state_for(root)['base'])
+        self.ok('resolve', root, path=self.page, use='local')
+        self.ok('put', root)
+        content = c.blob(self.remote, c.state_for(root)['base'], 'sites/miosito/' + self.page)
+        self.assertIn(b'Una nuova versione locale.', content)
+
+    def test_first_put_failed_upload_keeps_connection_for_retry(self):
+        root = self.new_site()
+        before, head = self.working_files(root), self.head()
+        with patch.object(c, 'push', side_effect=c.CollaborationError('Invio interrotto')):
+            result, output = self.invoke('put', root)
+        self.assertEqual(result, 2, output)
+        self.assertEqual(before, self.working_files(root))
+        self.assertEqual(head, self.head())
+        self.assertIsNone(c.state_for(root)['base'])
+        self.ok('put', root)
+        self.assertTrue(c.has_blob(self.remote, c.state_for(root)['base'], 'sites/nuovo/' + c.MANIFEST))
+
+    def test_connected_put_uses_saved_repository_and_author(self):
+        before = (self.marta / c.STATE).read_bytes()
+        with patch.object(c, 'settings', side_effect=AssertionError('Use the saved connection')), \
+             patch('websmith.onboarding.author_identity', side_effect=AssertionError('Use the saved author')), \
+             patch('websmith.onboarding.ensure_access') as access:
+            self.ok('put', self.marta, name='Ignored', email='ignored@example.test', no_login=True)
+        access.assert_called_once()
+        self.assertEqual(access.call_args.args[2]['catalog'], str(self.remote))
+        self.assertEqual(before, (self.marta / c.STATE).read_bytes())
 
     def test_catalog_get_cli_and_noop_sharing(self):
         output = self.ok_cli(self.root, 'collaboration', '--config', self.config_m, 'list')
@@ -575,7 +692,6 @@ class CollaborationTests(unittest.TestCase):
         other.mkdir()
         self.ok_cli(other, 'init', '--yes', '--id', 'altro', '--name', 'Altro sito',
                     '--url', 'https://altro.test', '--agent', 'none', '--offline')
-        self.ok('connect', other)
         site_tree = c.git('rev-parse', 'refs/heads/main:sites/miosito', repo=self.remote).stdout
         self.ok('put', other)
         self.assertEqual(c.git('rev-parse', 'refs/heads/main:sites/miosito', repo=self.remote).stdout, site_tree)
@@ -631,6 +747,71 @@ class CollaborationTests(unittest.TestCase):
         result, output = self.invoke('get', self.marta)
         self.assertEqual(result, 2, output)
         self.assertEqual(before, self.working_files(self.marta))
+
+
+@unittest.skipUnless(shutil.which('git'), 'Git is required for collaboration')
+class CollaborationCatalogTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='websmith catalog ')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.remote = self.root / 'remote.git'
+        self.repo = self.root / 'catalog.git'
+        c.init_repo(self.remote)
+        c.init_repo(self.repo)
+        c.git('config', 'uploadpack.allowFilter', 'true', repo=self.remote)
+        self.site = dict(id='miosito', name='Il mio sito', url='https://miosito.it', path='sites/miosito')
+        self.files = {'sites.json': c.encoded(dict(version=1, sites=[self.site])),
+                      'sites/miosito/media/image.bin': b'Site image data'}
+        old = {'sites/miosito/media/removed.bin': b'Old image data'}
+        self.previous = c.commit_snapshot(self.remote, None, {}, old, 'Test', 'test@example.test', 'Old version')
+        self.commit = c.commit_snapshot(self.remote, self.previous, old, self.files,
+                                        'Test', 'test@example.test', 'Current version')
+        c.git('update-ref', 'refs/heads/main', self.commit, repo=self.remote)
+
+    def local_objects(self):
+        # Enumerating stored objects does not lazily fetch missing objects.
+        return set(c.git('cat-file', '--batch-all-objects', '--batch-check=%(objectname)',
+                         repo=self.repo).stdout.decode().splitlines())
+
+    def test_catalog_fetch_reads_catalog_without_site_files_or_history(self):
+        remote_config = (self.remote / 'config').read_bytes()
+        commit = c.fetch(self.repo, self.remote.as_uri(), 'main', catalog_only=True)
+        self.assertEqual(commit, self.commit)
+        self.assertEqual(c.catalog_entries(self.repo, commit), [self.site])
+        objects = self.local_objects()
+        catalog_blob = c.git('rev-parse', self.commit + ':sites.json', repo=self.remote).stdout.decode().strip()
+        site_blob = c.git('rev-parse', self.commit + ':sites/miosito/media/image.bin',
+                          repo=self.remote).stdout.decode().strip()
+        self.assertIn(catalog_blob, objects)
+        self.assertNotIn(site_blob, objects)
+        self.assertNotIn(self.previous, objects)
+        self.assertEqual((self.repo / 'shallow').read_text().strip(), self.commit)
+        self.assertEqual((self.remote / 'config').read_bytes(), remote_config)
+
+    def test_server_without_filter_support_still_returns_catalog(self):
+        c.git('config', 'uploadpack.allowFilter', 'false', repo=self.remote)
+        commit = c.fetch(self.repo, self.remote.as_uri(), 'main', catalog_only=True)
+        self.assertEqual(c.catalog_entries(self.repo, commit), [self.site])
+        self.assertNotIn(self.previous, self.local_objects())
+
+    def test_missing_catalog_does_not_download_site_files(self):
+        files = {name: data for name, data in self.files.items() if name != 'sites.json'}
+        commit = c.commit_snapshot(self.remote, self.commit, self.files, files,
+                                  'Test', 'test@example.test', 'Remove catalog')
+        c.git('update-ref', 'refs/heads/main', commit, repo=self.remote)
+        fetched = c.fetch(self.repo, self.remote.as_uri(), 'main', catalog_only=True)
+        self.assertEqual(c.catalog_entries(self.repo, fetched), [])
+        site_blob = c.git('rev-parse', commit + ':sites/miosito/media/image.bin',
+                          repo=self.remote).stdout.decode().strip()
+        self.assertNotIn(site_blob, self.local_objects())
+
+    def test_regular_fetch_keeps_history_and_site_files(self):
+        c.fetch(self.repo, self.remote.as_uri(), 'main')
+        self.assertIn(self.previous, self.local_objects())
+        self.assertFalse((self.repo / 'shallow').exists())
+        self.assertEqual(c.blob(self.repo, self.commit, 'sites/miosito/media/image.bin'),
+                         self.files['sites/miosito/media/image.bin'])
 
 
 class CollaborationCleanupTests(unittest.TestCase):
@@ -736,11 +917,69 @@ class CollaborationPushTests(unittest.TestCase):
 
 
 class CollaborationInputTests(unittest.TestCase):
+    def test_git_timeout_identifies_operation_without_leaking_arguments_or_stderr(self):
+        for action in ('fetch', 'ls-remote', 'cat-file'):
+            expired = subprocess.TimeoutExpired(['git', action, 'sensitive-argument'], 90,
+                                                 stderr=b'sensitive-stderr')
+            with self.subTest(action=action), patch.object(c.subprocess, 'run', side_effect=expired):
+                with self.assertRaises(c.CollaborationError) as caught:
+                    c.git(action, 'sensitive-argument')
+                message = str(caught.exception)
+                self.assertIn('«' + action + '»', message)
+                self.assertIn('90 secondi', message)
+                self.assertIn('lavoro locale è conservato', message)
+                self.assertNotIn('sensitive', message)
+
+    def test_valid_branch_does_not_need_an_extra_git_probe(self):
+        success = subprocess.CompletedProcess(['git'], 0, b'main\n', b'')
+        with patch.object(c.subprocess, 'run', return_value=success) as run:
+            self.assertEqual(c.branch_name('main'), 'main')
+        run.assert_called_once()
+
+    def test_invalid_branch_is_reported_when_git_works(self):
+        invalid = subprocess.CompletedProcess(['git'], 128, b'', b'fatal: not a valid branch name')
+        available = subprocess.CompletedProcess(['git'], 0, b'git version 2.50.0\n', b'')
+        with patch.object(c.subprocess, 'run', side_effect=[invalid, available]):
+            with self.assertRaisesRegex(c.CollaborationError, 'Nome della versione condivisa non valido'):
+                c.branch_name('invalid..branch')
+
+    def test_first_list_reports_broken_git_before_starting_login(self):
+        from websmith import onboarding
+        from websmith.engine import build_parser
+        for code in (1, 72, 128):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+                config = Path(folder) / 'personal.json'
+                args = build_parser().parse_args(['collab', '--config', str(config), 'list'])
+                broken = subprocess.CompletedProcess(['git'], code, b'',
+                    b'xcrun: error: invalid active developer path, missing xcrun')
+                output = io.StringIO()
+                with patch.object(c.subprocess, 'run', return_value=broken), \
+                     patch.object(onboarding, 'ensure_access') as access, \
+                     contextlib.redirect_stdout(output):
+                    self.assertEqual(c.command_collaboration(args), 2)
+                self.assertIn('Git è presente ma non riesce ad avviarsi', output.getvalue())
+                self.assertIn('invalid active developer path', output.getvalue())
+                self.assertNotIn('Nome della versione condivisa non valido', output.getvalue())
+                access.assert_not_called()
+                self.assertFalse(config.exists())
+
+    def test_missing_git_is_reported_as_missing(self):
+        with patch.object(c.subprocess, 'run', side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(c.CollaborationError, 'Git non è disponibile'):
+                c.branch_name('main')
+
+    def test_other_branch_check_failures_preserve_git_diagnostic(self):
+        failure = subprocess.CompletedProcess(['git'], 1, b'', b'error: cannot read system config')
+        available = subprocess.CompletedProcess(['git'], 0, b'git version 2.50.0\n', b'')
+        with patch.object(c.subprocess, 'run', side_effect=[failure, available]):
+            with self.assertRaisesRegex(c.GitError, 'cannot read system config'):
+                c.branch_name('main')
+
     def test_cli_has_only_new_transfer_commands_and_rejects_destination(self):
         from websmith.engine import build_parser
         parser = build_parser()
         for arguments in (['collaboration', 'open', 'miosito'],
-                          ['collaboration', 'sync'], ['collaboration', 'share'],
+                          ['collaboration', 'sync'], ['collaboration', 'share'], ['collaboration', 'connect'],
                           ['collaboration', 'get', 'miosito', '--destination', 'somewhere']):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as caught:

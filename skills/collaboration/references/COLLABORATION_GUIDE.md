@@ -8,7 +8,7 @@
 
 ## Preparazione del gruppo
 
-Dalla versione 0.1.0a13, `get` e `list` gestiscono il primo accesso. La
+`get`, `put` e `list` gestiscono il primo accesso. La
 configurazione predefinita è distribuita nel file del programma
 `resources/config/collaboration.json`: contiene versione, URL di `websmith-sites`
 e ramo, senza identità personali o credenziali. Il profilo corrente usa
@@ -31,10 +31,17 @@ privilegi di amministrazione; la copia locale è nella cache personale di
 Websmith. Le credenziali sono gestite da GitHub CLI. Il suo helper viene
 configurato solo nei repository Git interni di Websmith, senza modificare
 la configurazione Git globale, né aggiungere credenziali nei siti.
-`--no-login` su `get` e `list` disabilita login e preparazione automatica di gh.
+`--no-login` su `get`, `put` e `list` disabilita login e preparazione automatica di gh.
+
+Il primo avvio di Websmith controlla Git e suggerisce di installarlo o
+ripristinarlo se necessario, senza bloccare le funzioni locali o modificare il
+sito. Se Git manca, i comandi di collaborazione ne segnalano l'assenza: seguire
+questo messaggio prima di tentare il login GitHub. Un launcher Git non funzionante
+non equivale a un nome di ramo non valido.
 
 Nome ed email vengono riutilizzati dalla configurazione personale o da Git.
-Se mancano, l'agente li raccoglie in chat e ripete `get` con `--name` e `--email`;
+Se mancano, l’agente li raccoglie in chat e ripete `get` o il primo `put`
+con `--name` e `--email`;
 nel Terminale interattivo il comando può chiederli direttamente. Dopo l'apertura
 riuscita sono conservati per gli utilizzi successivi. `list` non richiede questi
 dati. I file locali esistenti vengono conservati e le sovrapposizioni richiedono
@@ -86,13 +93,20 @@ Il repository può iniziare vuoto o con un README. Il responsabile collega il
 sito locale al repository comune e ne condivide la prima versione:
 
 ```bash
-websmith --site-root CARTELLA collaboration connect
 websmith --site-root CARTELLA collaboration put --message "Prima versione condivisa"
 websmith --site-root CARTELLA collaboration register
 ```
 
-`connect` usa repository, versione Git e identità personali già configurati;
-non invia contenuti e non sostituisce un collegamento già presente.
+Il primo `put` prepara anche il collegamento, usando la configurazione personale
+o il profilo del gruppo. Se serve avvia il login GitHub e raccoglie nome ed email
+(anche con `--name` e `--email`). Conserva sempre un collegamento già presente
+e ne usa repository e identità. Il comando separato di collegamento è rimosso.
+`put --dry-run` non salva un nuovo collegamento, identità o risoluzioni.
+Se il primo confronto produce conflitti, conserva il collegamento per usare
+`resolve` e ripetere `put`; se l’invio fallisce, permette di riprovarlo.
+Il collegamento automatico richiede il nuovo eseguibile: controllare che
+`collaboration put --help` esponga `--name` e `--email`. Se mancano, aggiornare
+il programma prima di usare questo flusso; aggiornare le sole istruzioni non basta.
 `register` invia al catalogo la voce del sito; una voce diversa con lo stesso
 identificativo viene segnalata senza sostituirla. Un catalogo esistente deve
 contenere un JSON `{"version": 1, "sites": [...]}`. Ogni voce ha `id`, `name`,
