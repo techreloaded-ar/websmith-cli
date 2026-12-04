@@ -43,7 +43,6 @@ class CollaborationTests(unittest.TestCase):
         for config, name in [(self.config_g, 'Giovanni'), (self.config_m, 'Marta')]:
             self.ok('configure', config=config, catalog=str(self.catalog), name=name, email=name.lower() + '@example.test')
         self.ok('put', self.giovanni)
-        self.ok('register', self.giovanni)
         self.marta.mkdir()
         self.ok('get', self.marta, config=self.config_m, site_id='miosito.it')
 
@@ -93,11 +92,23 @@ class CollaborationTests(unittest.TestCase):
                     '--url', 'https://nuovo.test', '--agent', 'none', '--offline')
         return root
 
-    def test_first_put_uses_team_profile_and_saves_connection_without_registering(self):
+    def remove_registration(self, site_id):
+        commit = self.head().decode().strip()
+        old = {'sites.json': c.blob(self.remote, commit, 'sites.json')}
+        value = json.loads(old['sites.json'])
+        value['sites'] = [site for site in value['sites'] if site['id'] != site_id]
+        value['team_note'] = 'Conservare i metadati del gruppo'
+        new = {'sites.json': c.encoded(value)}
+        prepared = c.commit_snapshot(self.remote, commit, old, new, 'Admin', 'admin@example.test',
+                                     'Simula un sito inviato prima della registrazione automatica')
+        c.git('update-ref', 'refs/heads/main', prepared, repo=self.remote)
+
+    def test_first_put_uses_team_profile_and_registers_site_in_the_same_commit(self):
         root = self.new_site()
         profile = self.root / 'team-put.json'
         profile.write_bytes(c.encoded(dict(version=1, catalog=str(self.remote), branch='main')))
         personal = self.root / 'new-author.json'
+        parent = self.head().decode().strip()
         self.ok_cli(root, 'collaboration', '--config', personal, '--team-config', profile,
                     'put', '--name', 'Nuova autrice', '--email', 'autrice@example.test',
                     '--message', 'Primo invio')
@@ -106,9 +117,100 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(state['identity'], dict(name='Nuova autrice', email='autrice@example.test'))
         self.assertEqual(json.loads(personal.read_bytes())['identity'], state['identity'])
         self.assertTrue(c.has_blob(self.remote, state['base'], 'sites/nuovo/' + c.MANIFEST))
-        self.assertNotIn('nuovo', [s['id'] for s in c.catalog_entries(self.remote, state['base'])])
-        self.ok('register', root, config=personal)
+        self.assertIn('nuovo', [s['id'] for s in c.catalog_entries(self.remote, state['base'])])
+        self.assertEqual(c.git('rev-parse', state['base'] + '^', repo=self.remote).stdout.decode().strip(), parent)
         self.assertIn('nuovo', self.ok('list', config=personal))
+        destination = self.root / 'automatic download'
+        destination.mkdir()
+        self.ok('get', destination, config=self.config_m, site_id='nuovo')
+        self.assertEqual((root / self.page).read_bytes(), (destination / self.page).read_bytes())
+
+    def test_put_registers_legacy_site_without_content_changes_and_preserves_catalog(self):
+        self.remove_registration('miosito')
+        previous = self.head().decode().strip()
+        tree = c.git('rev-parse', previous + ':sites', repo=self.remote).stdout
+        before = self.working_files(self.giovanni)
+        with patch.object(c, 'push', wraps=c.push) as push:
+            output = self.ok('put', self.giovanni)
+        push.assert_called_once()
+        self.assertIn('Sito aggiunto al catalogo', output)
+        commit = self.head().decode().strip()
+        self.assertEqual(c.git('rev-parse', commit + ':sites', repo=self.remote).stdout, tree)
+        value = json.loads(c.blob(self.remote, commit, 'sites.json'))
+        self.assertEqual(value['team_note'], 'Conservare i metadati del gruppo')
+        self.assertEqual([site['id'] for site in value['sites']], ['miosito'])
+        self.assertEqual(before, self.working_files(self.giovanni))
+        self.assertEqual(c.state_for(self.giovanni)['base'], commit)
+        self.ok('put', self.giovanni)
+        self.assertEqual(commit, self.head().decode().strip())
+
+    def test_put_registration_preview_changes_no_remote_or_local_state(self):
+        self.remove_registration('miosito')
+        head, before = self.head(), self.working_files(self.giovanni)
+        state = (self.giovanni / c.STATE).read_bytes()
+        with patch.object(c, 'push') as push:
+            output = self.ok('put', self.giovanni, dry_run=True)
+        push.assert_not_called()
+        self.assertIn('Aggiungerei il sito al catalogo', output)
+        self.assertEqual(head, self.head())
+        self.assertEqual(before, self.working_files(self.giovanni))
+        self.assertEqual(state, (self.giovanni / c.STATE).read_bytes())
+
+    def test_put_rejects_mismatched_catalog_entry_without_sending_content(self):
+        manifest = self.giovanni / c.MANIFEST
+        data = yaml.safe_load(manifest.read_bytes())
+        data['site']['base_url'] = 'https://different.test'
+        manifest.write_text(yaml.safe_dump(data), encoding='utf-8')
+        self.edit(self.giovanni, 'Riga 2.', 'Una modifica da conservare.')
+        before, head = self.working_files(self.giovanni), self.head()
+        state = (self.giovanni / c.STATE).read_bytes()
+        with patch.object(c, 'push') as push:
+            result, output = self.invoke('put', self.giovanni)
+        self.assertEqual(result, 2, output)
+        self.assertIn('configurazione diversa', output)
+        push.assert_not_called()
+        self.assertEqual(head, self.head())
+        self.assertEqual(before, self.working_files(self.giovanni))
+        self.assertEqual(state, (self.giovanni / c.STATE).read_bytes())
+
+    def test_register_prepares_access_in_its_temporary_repository(self):
+        root = self.new_site()
+        self.ok('put', root)
+        self.remove_registration('nuovo')
+        before = (root / c.STATE).read_bytes()
+        fetch = c.fetch
+
+        with patch('websmith.onboarding.ensure_access') as access:
+            def authenticated_fetch(repo, remote, branch, **options):
+                access.assert_called_once()
+                self.assertEqual(access.call_args.args[1], repo)
+                self.assertEqual(access.call_args.args[2]['catalog'], str(self.remote))
+                self.assertNotEqual(repo, c.repository_path(root))
+                return fetch(repo, remote, branch, **options)
+
+            with patch.object(c, 'fetch', side_effect=authenticated_fetch):
+                self.ok('register', root)
+
+        self.assertIn('nuovo', self.ok('list', config=self.config_m))
+        self.assertEqual(before, (root / c.STATE).read_bytes())
+        destination = self.root / 'registered download'
+        destination.mkdir()
+        self.ok('get', destination, config=self.config_m, site_id='nuovo')
+        self.assertEqual((root / self.page).read_bytes(), (destination / self.page).read_bytes())
+
+    def test_register_failed_access_preserves_catalog_and_site(self):
+        root = self.new_site()
+        self.ok('put', root)
+        self.remove_registration('nuovo')
+        before, head = self.working_files(root), self.head()
+        state = (root / c.STATE).read_bytes()
+        with patch('websmith.onboarding.ensure_access', side_effect=c.CollaborationError('Accesso interrotto')):
+            result, output = self.invoke('register', root)
+        self.assertEqual(result, 2, output)
+        self.assertIn('Accesso interrotto', output)
+        self.assertEqual(head, self.head())
+        self.assertEqual(before, self.working_files(root))
+        self.assertEqual(state, (root / c.STATE).read_bytes())
 
     def test_first_put_preview_needs_no_author_and_saves_no_connection(self):
         root = self.new_site()
@@ -120,6 +222,7 @@ class CollaborationTests(unittest.TestCase):
             output = self.ok('put', root, config=personal, team_config=profile, dry_run=True)
         author.assert_not_called()
         self.assertIn('Anteprima', output)
+        self.assertIn('Aggiungerei il sito al catalogo', output)
         self.assertEqual(before, self.working_files(root))
         self.assertEqual(head, self.head())
         self.assertFalse(personal.exists())
@@ -191,8 +294,11 @@ class CollaborationTests(unittest.TestCase):
         self.assertEqual(before, self.working_files(root))
         self.assertEqual(head, self.head())
         self.assertIsNone(c.state_for(root)['base'])
+        self.assertNotIn('nuovo', self.ok('list'))
+        self.assertFalse(c.has_blob(self.remote, self.head().decode().strip(), 'sites/nuovo/' + c.MANIFEST))
         self.ok('put', root)
         self.assertTrue(c.has_blob(self.remote, c.state_for(root)['base'], 'sites/nuovo/' + c.MANIFEST))
+        self.assertIn('nuovo', self.ok('list'))
 
     def test_connected_put_uses_saved_repository_and_author(self):
         before = (self.marta / c.STATE).read_bytes()

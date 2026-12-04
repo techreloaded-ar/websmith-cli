@@ -62,8 +62,9 @@ Un solo repository Git, `websmith-sites`, contiene il catalogo `sites.json` nell
 radice e i sorgenti in `sites/<site.id>/`. L'identificativo è unico nel catalogo.
 Ogni sito conserva il proprio manifest e i percorsi relativi; sul computer
 l'utente lavora in una cartella separata contenente soltanto il sito scelto.
-Gli invii modificano solo il suo sottoalbero e conservano gli altri siti e il
-catalogo. `register` aggiorna solo il catalogo, conservando tutti i sottoalberi.
+Gli invii modificano solo il suo sottoalbero e, se necessario, aggiungono la sua
+voce al catalogo; conservano gli altri siti e le altre voci. `register` resta
+disponibile per aggiornare manualmente il solo catalogo.
 
 Il responsabile prepara il repository e i permessi sul servizio scelto.
 Websmith non crea account, repository sul provider o credenziali. Git deve
@@ -94,21 +95,30 @@ sito locale al repository comune e ne condivide la prima versione:
 
 ```bash
 websmith --site-root CARTELLA collaboration put --message "Prima versione condivisa"
-websmith --site-root CARTELLA collaboration register
 ```
 
 Il primo `put` prepara anche il collegamento, usando la configurazione personale
 o il profilo del gruppo. Se serve avvia il login GitHub e raccoglie nome ed email
 (anche con `--name` e `--email`). Conserva sempre un collegamento già presente
 e ne usa repository e identità. Il comando separato di collegamento è rimosso.
-`put --dry-run` non salva un nuovo collegamento, identità o risoluzioni.
+Da `0.1.0a18`, `put` aggiunge automaticamente il sito al catalogo se manca, nello
+stesso commit e invio dei file. Non eseguire poi `register`. Se il sito era già
+caricato senza registrazione, ripetere `put` anche senza modificare i contenuti.
+Il catalogo è costruito dalla versione combinata del manifest e dalla versione
+remota corrente; gli altri siti e i metadati del catalogo vengono conservati.
+`put --dry-run` mostra anche la registrazione prevista senza salvare un nuovo
+collegamento, identità, risoluzioni o catalogo. Un conflitto o un invio rifiutato
+non applica nessuna registrazione al repository remoto.
 Se il primo confronto produce conflitti, conserva il collegamento per usare
 `resolve` e ripetere `put`; se l’invio fallisce, permette di riprovarlo.
 Il collegamento automatico richiede il nuovo eseguibile: controllare che
 `collaboration put --help` esponga `--name` e `--email`. Se mancano, aggiornare
 il programma prima di usare questo flusso; aggiornare le sole istruzioni non basta.
-`register` invia al catalogo la voce del sito; una voce diversa con lo stesso
-identificativo viene segnalata senza sostituirla. Un catalogo esistente deve
+`register` resta per interventi manuali su un sito già condiviso; prepara
+l’accesso GitHub anche nel repository temporaneo usato per il catalogo, riusando
+l’account autenticato o avviando il login. Sia `put` sia `register` conservano
+una voce esistente uguale; una voce diversa con lo stesso identificativo viene
+segnalata senza sostituirla o inviare i contenuti. Un catalogo esistente deve
 contenere un JSON `{"version": 1, "sites": [...]}`. Ogni voce ha `id`, `name`,
 `path: sites/IDENTIFICATIVO` e, facoltativamente, `url`.
 
@@ -172,8 +182,18 @@ del server non attivano questo tentativo aggiuntivo.
 
 ## Modifiche sovrapposte
 
-Le modifiche compatibili su file diversi o su parti distinte di un testo possono
-essere combinate. Se si sovrappongono, l'operazione si ferma prima di modificare
+`get` e `put` confrontano la versione dell’ultimo allineamento, i file locali e
+la versione attuale su GitHub: non scelgono in base a chi ha salvato per ultimo.
+
+| Situazione | Comportamento |
+| --- | --- |
+| File diversi modificati dai due autori | Integra automaticamente. |
+| Parti separate dello stesso testo | Prova a unire automaticamente con Git. |
+| Stesso passaggio modificato in modi incompatibili | Segnala un conflitto. |
+| Immagine o altro file binario modificato da entrambi in modo diverso | Richiede una scelta sull’intero file. |
+| File eliminato da un autore e modificato dall’altro | Richiede una scelta tra eliminazione e versione modificata. |
+
+Se le modifiche si sovrappongono, l'operazione si ferma prima di modificare
 i sorgenti o inviare contenuti. Le copie sono conservate sotto
 `.websmith/collaboration/conflicts/`: `versions.json` indica il file originale;
 `base`, `local` e `shared` contengono le versioni disponibili. L'assenza di una
@@ -190,11 +210,23 @@ websmith collaboration resolve PERCORSO-FILE --use local
 websmith collaboration get
 ```
 
-`--use shared` sceglie invece la versione condivisa. Per combinarle, modificare
+`--use local` conserva l’intero file locale; `--use shared` sceglie invece
+l’intero file condiviso, compresa l’eventuale eliminazione. Non è una scelta
+limitata al paragrafo in conflitto. `resolve` registra soltanto la decisione:
+ripetere `get` per applicarla localmente o `put` per applicarla e condividerla.
+Per combinarle, modificare
 prima il file locale con il contenuto concordato, poi registrare `--use local`.
 La scelta vale solo per le impronte delle tre versioni confrontate: se una cambia,
 Websmith richiede un nuovo confronto. Restano obbligatori i controlli sulla
 configurazione del sito e sui percorsi consentiti alla condivisione.
+
+Se il repository cambia tra confronto e invio, Git rifiuta il `put` rimasto
+indietro senza forzare la sovrascrittura. Ripetere `put` per confrontare la nuova
+versione; se emergono conflitti, risolverli come sopra. Prima di applicare gli
+aggiornamenti locali Websmith conserva copie di recupero in
+`.websmith/collaboration/backups/`. Non inserisce marcatori di conflitto nei
+file di lavoro. Suggerire `get` prima di iniziare e `put` al termine di un blocco
+di lavoro: non sono previsti blocchi remoti dei file o modifica in tempo reale.
 
 ## Sorgenti condivise e dati personali
 

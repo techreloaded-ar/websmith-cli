@@ -426,6 +426,23 @@ def catalog_entries(repo, commit):
     return sites
 
 
+def registration_changes(repo, commit, data, state):
+    """Prepare a missing catalog entry without replacing an existing one."""
+    sites = catalog_entries(repo, commit)
+    item = dict(id=state['site_id'], name=data['site']['name'], url=data['site']['base_url'],
+                path=site_directory(state['site_id'], state['path']))
+    previous = next((site for site in sites if site['id'] == item['id']), None)
+    if previous:
+        if previous != item:
+            raise CollaborationError('Esiste già un sito con questo identificativo e una configurazione diversa. Il catalogo è stato conservato.')
+        return {}, {}
+    old = ({'sites.json': blob(repo, commit, 'sites.json', 1_000_000)}
+           if has_blob(repo, commit, 'sites.json') else {})
+    value = json.loads(old['sites.json']) if old else {'version': 1}
+    value['sites'] = sorted([*sites, item], key=lambda site: site['id'])
+    return old, {'sites.json': encoded(value)}
+
+
 def catalog(args):
     config = settings(args)
     guided = getattr(args, 'collaboration_action', None) in {'get', 'put', 'list'}
@@ -857,7 +874,7 @@ def choose_site(args):
     requested = args.site_id
     if requested is None:
         if not sites:
-            raise CollaborationError('Nessun sito nel catalogo condiviso. Il responsabile può aggiungerlo con «register».')
+            raise CollaborationError('Nessun sito nel catalogo condiviso. Il responsabile può condividerlo e registrarlo con «put».')
         print('Scegli il sito da scaricare nella cartella corrente:')
         for index, site in enumerate(sites, 1):
             print(f'  {index}. {site["id"]} - {site["name"]}' + (f' - {site["url"]}' if site['url'] else ''))
@@ -981,7 +998,7 @@ def get(args):
 def list_sites(args):
     sites = catalog(args)
     if not sites:
-        print('Nessun sito nel catalogo condiviso. Il responsabile può aggiungerlo con «register».')
+        print('Nessun sito nel catalogo condiviso. Il responsabile può condividerlo e registrarlo con «put».')
     for site in sites:
         print(f'{site["id"]} - {site["name"]}' + (f' - {site["url"]}' if site['url'] else ''))
     print('Il catalogo indica i siti disponibili; l’accesso effettivo dipende dai permessi del tuo account.')
@@ -1002,26 +1019,17 @@ def register(args):
         with tempfile.TemporaryDirectory(prefix='websmith-register-') as folder:
             repo = Path(folder) / 'catalog.git'
             init_repo(repo)
+            from .onboarding import ensure_access
+            ensure_access(args, repo, config)
             commit = fetch(repo, config['catalog'], config['branch'], site_only=True)
-            sites = catalog_entries(repo, commit)
-            item = dict(id=state['site_id'], name=data['site']['name'], url=data['site']['base_url'],
-                        path=site_directory(state['site_id'], state['path']))
-            if not repository_manifest(repo, commit, item['path']):
+            if not repository_manifest(repo, commit, state['path']):
                 raise CollaborationError('Condividere la prima versione del sito prima di aggiungerlo al catalogo.')
-            previous = next((site for site in sites if site['id'] == item['id']), None)
-            if previous:
-                if previous != item:
-                    raise CollaborationError('Esiste già un sito con questo identificativo e una configurazione diversa. Il catalogo è stato conservato.')
+            old, new = registration_changes(repo, commit, data, state)
+            if not new:
                 print('Il sito è già presente nel catalogo.')
                 return 0
-            sites.append(item)
-            old = ({'sites.json': blob(repo, commit, 'sites.json', 1_000_000)}
-                   if has_blob(repo, commit, 'sites.json') else {})
-            value = json.loads(old['sites.json']) if old else {'version': 1}
-            value['sites'] = sorted(sites, key=lambda site: site['id'])
-            new = {'sites.json': encoded(value)}
             author = identity(SimpleNamespace(**config['identity']))
-            prepared = commit_snapshot(repo, commit, old, new, **author, message=f'Aggiunto sito {item["id"]}')
+            prepared = commit_snapshot(repo, commit, old, new, **author, message=f'Aggiunto sito {state["site_id"]}')
             push(repo, config['catalog'], prepared, config['branch'])
     print('Sito aggiunto al catalogo. Gli altri collaboratori possono ora trovarlo; i permessi sono gestiti dal servizio Git.')
     return 0
@@ -1092,30 +1100,42 @@ def put(args):
             report_conflicts(root, base, local, shared, conflicts, save=not args.dry_run)
             return 1
         validate_snapshot(merged, state['site_id'])
+        data = yaml.safe_load(merged.get(MANIFEST, merged.get(LEGACY_MANIFEST)))
+        catalog_before, catalog_after = registration_changes(repository_path(root), commit, data, state)
         outgoing = changes(shared, merged)
         if args.dry_run:
             print(f'Anteprima: condividerei {len(outgoing)} file e integrerei {len(changes(local, merged))} aggiornamenti locali. Nessun invio eseguito.')
             for name in outgoing:
                 print(f'  - {name}')
+            if catalog_after:
+                print('Aggiungerei il sito al catalogo condiviso nello stesso invio.')
             return 0
         author = identity(SimpleNamespace(**state['identity']))
         message = args.message or f'Modifiche al sito {state["site_id"]}'
         if not message.strip() or '\0' in message:
             raise CollaborationError('Scrivere una breve descrizione delle modifiche.')
         save_put_connection(args, root, state, config, previous)
-        if outgoing:
-            prepared = commit_snapshot(repository_path(root), commit, shared, merged, **author,
-                                       message=message, prefix=state['path'])
+        if outgoing or catalog_after:
+            # Site files and registration must reach the remote together. Start
+            # from its current tree to preserve all other sites and metadata.
+            before = {state['path'] + '/' + name: content for name, content in shared.items()}
+            after = {state['path'] + '/' + name: content for name, content in merged.items()}
+            before.update(catalog_before)
+            after.update(catalog_after)
+            prepared = commit_snapshot(repository_path(root), commit, before, after, **author,
+                                       message=message)
             push(repository_path(root), state['remote'], prepared, state['branch'])
             commit = prepared
         state.update(base=commit, resolutions={})
         try:
             apply_snapshot(root, local, merged, state)
         except (OSError, ValueError):
-            if outgoing:
+            if outgoing or catalog_after:
                 raise CollaborationError('Il lavoro è stato inviato alla condivisione, ma l’allineamento locale non è terminato. Le copie di recupero sono conservate: ripetere «get».') from None
             raise
         print(f'Modifiche condivise: {len(outgoing)} file. Gli altri collaboratori possono riceverle con «get».')
+        if catalog_after:
+            print('Sito aggiunto al catalogo condiviso: disponibile con «list» e «get».')
         print('Websmith non ha eseguito operazioni sull’hosting. Eventuali automazioni del repository seguono la configurazione del responsabile.')
     return 0
 
@@ -1170,9 +1190,9 @@ def add_parser(subparsers):
     receiving.add_argument('--name', help='Nome con cui firmare le modifiche; chiesto una sola volta se mancante')
     receiving.add_argument('--email', help='Email con cui firmare le modifiche; chiesta una sola volta se mancante')
     receiving.add_argument('--no-login', action='store_true', help='Non aprire il browser né preparare GitHub CLI')
-    actions.add_parser('register', help='Aggiunge il sito collegato al catalogo condiviso')
+    actions.add_parser('register', help='Registra manualmente il sito collegato; put lo aggiunge automaticamente')
     actions.add_parser('status', help='Mostra il lavoro locale e gli aggiornamenti degli altri')
-    sending = actions.add_parser('put', help='Collega il sito se necessario e condivide lavoro e output, ricevendo gli aggiornamenti compatibili')
+    sending = actions.add_parser('put', help='Collega e registra il sito se necessario, condivide lavoro e output e integra gli aggiornamenti compatibili')
     sending.add_argument('--dry-run', action='store_true', help='Mostra le differenze senza cambiare sorgenti, salvare un nuovo collegamento o inviare modifiche; può aggiornare la cache Git interna')
     sending.add_argument('--message', help='Breve descrizione delle modifiche')
     sending.add_argument('--name', help='Nome dell’autore per il primo collegamento; riutilizzato se già configurato')

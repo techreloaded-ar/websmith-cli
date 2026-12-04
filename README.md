@@ -119,9 +119,12 @@ dopo il download. `get --dry-run` mostra le differenze senza collegare la cartel
 
 Con il profilo predefinito `configure` non serve prima di `list`, `get` e `put`;
 `get` e il primo `put` raccolgono l’identità se manca. Per condividere un sito
-locale esistente basta `put`: prepara il collegamento prima dell’invio.
-`put --dry-run` non salva un nuovo collegamento. Per rendere il nuovo sito
-visibile nel catalogo eseguire poi `register`. `status` controlla, `get`
+locale esistente basta `put`: dalla versione `0.1.0a18` prepara il collegamento
+e aggiunge il sito al catalogo nello stesso invio dei file. Anche un sito già
+caricato ma assente dal catalogo viene registrato al successivo `put`, senza
+richiedere modifiche ai contenuti. `put --dry-run` mostra anche la registrazione
+prevista senza salvare un nuovo collegamento o inviare modifiche. `register`
+resta disponibile per la registrazione manuale. `status` controlla, `get`
 riceve e `put` condivide; le modifiche sovrapposte richiedono una scelta guidata
 prima di cambiare i sorgenti o inviare dati. La configurazione dei siti non viene
 trasferita implicitamente ad altri repository e l'eventuale Git usato direttamente

@@ -17,7 +17,7 @@ Interpretare le richieste senza richiedere all'utente conoscenze di Git:
 | «Ci sono aggiornamenti di Giovanni?» | `status`, che non cambia i sorgenti. |
 | «Scarica gli aggiornamenti» | `get`. |
 | «Condividi le mie modifiche» | `put`, con una descrizione del lavoro. |
-| «Condividi un nuovo sito locale» | `put`: prepara accesso, identità e collegamento; `register` separato per il catalogo. |
+| «Condividi un nuovo sito locale» | `put`: prepara accesso, identità e collegamento, invia i file e registra il sito nel catalogo. |
 
 `get` senza argomento aggiorna il sito collegato; al primo uso mostra il catalogo.
 Raccogliere la scelta dell'utente e ripetere `get IDENTIFICATIVO` quando manca
@@ -57,7 +57,12 @@ e raccogliere la scelta dell'utente prima di scartare o sostituire informazioni.
 La guida spiega come registrare la scelta per le sole versioni confrontate.
 Una richiesta di sola verifica non autorizza a ricevere o inviare modifiche.
 
-Il primo `put` collega e invia il sito; `put --dry-run` mostra l’anteprima senza
-salvare il collegamento o l’identità. Una richiesta di solo collegamento non
+Da `0.1.0a18`, `put` collega e invia il sito, aggiungendolo al catalogo se manca
+nello stesso invio. Recuperare così anche i siti caricati dalle versioni precedenti
+senza registrazione. Non richiedere un successivo `register`: resta disponibile
+per interventi manuali e prepara l’accesso anche nella propria copia Git temporanea.
+Conservare le voci esistenti e segnalare configurazioni diverse per lo stesso ID.
+`put --dry-run` mostra anche la registrazione prevista senza salvare collegamento,
+identità o catalogo. Una richiesta di solo collegamento non
 autorizza l’invio: spiegare il nuovo flusso. I collegamenti esistenti sono
 conservati; in caso di conflitti usare `resolve`, poi ripetere `put`.

@@ -82,9 +82,9 @@ Sintassi: `websmith collaboration [OPZIONI-COMUNI] AZIONE [OPZIONI-AZIONE]`.
 | `list` | Elenca i siti registrati nel catalogo. | `--no-login` |
 | `get [SITO]` | Scarica o aggiorna il sito nella cartella corrente e lo collega. | `SITO` facoltativo: identificativo oppure dominio senza schema; `--dry-run`, `--agent codex\|claude\|none`, `--name NOME`, `--email EMAIL`, `--offline`, `--no-login` |
 | `status` | Confronta lavoro locale e versione condivisa senza cambiare i sorgenti. | Nessuna opzione specifica. |
-| `put` | Collega il sito se necessario, integra gli aggiornamenti compatibili e invia le modifiche locali. | `--dry-run`, `--message TESTO`, `--name NOME`, `--email EMAIL`, `--no-login` |
+| `put` | Collega e registra il sito se necessario, integra gli aggiornamenti compatibili e invia le modifiche locali. | `--dry-run`, `--message TESTO`, `--name NOME`, `--email EMAIL`, `--no-login` |
 | `configure` | Salva catalogo, ramo e identità personali, verificando l'accesso Git. | Obbligatori: `--repository URL` (alias `--catalog`), `--name NOME`, `--email EMAIL`; facoltativo: `--branch RAMO` (predefinito `main`). |
-| `register` | Aggiunge al catalogo il sito già collegato. | Nessuna opzione specifica. |
+| `register` | Registrazione manuale di un sito già condiviso; `put` lo registra automaticamente. | Nessuna opzione specifica. |
 | `resolve FILE` | Registra quale versione usare per un file in conflitto. | `FILE`: percorso dalla radice del sito; obbligatorio `--use local\|shared`. Poi eseguire `get` o `put` per applicare la scelta. |
 
 | Opzione | Posizione e significato |
@@ -108,7 +108,7 @@ usa `Modifiche al sito IDENTIFICATIVO`.
 
 Le azioni sono sottocomandi, distinti dalle opzioni che iniziano con `--`.
 Il lavoro quotidiano usa `list`, `get`, `status` e `put`;
-`configure` permette una configurazione esplicita; `register` aggiunge il sito al catalogo dopo il primo invio,
+`configure` permette una configurazione esplicita; `register` resta per interventi manuali sul catalogo,
 mentre `resolve` serve quando le modifiche si sovrappongono.
 
 ## Preparazione iniziale del responsabile
@@ -128,7 +128,7 @@ Git. Sul computer ciascuna copia di lavoro contiene solo il sito scelto;
 le modifiche agli altri siti e al catalogo sono conservate durante gli invii.
 
 Il repository può essere inizialmente vuoto o contenere un README: Websmith crea
-le cartelle e il catalogo quando vengono condivisi e registrati i siti.
+le cartelle e il catalogo con il primo `put` di ciascun sito.
 Non crea repository o utenti sul servizio Git. Verificare eventuali automazioni
 già collegate, installare Git e autorizzare l'accesso sul computer tramite il
 gestore di credenziali o una chiave SSH. Non inserire password o token negli URL.
@@ -151,7 +151,6 @@ Dalla cartella del sito locale esistente:
 ```bash
 websmith collaboration put --dry-run
 websmith collaboration put --message "Prima versione condivisa"
-websmith collaboration register
 ```
 
 Gli indirizzi e le email degli esempi vanno sostituiti. La versione Git condivisa
@@ -160,7 +159,19 @@ predefinita è `main`; `configure --branch` permette di cambiarla per tutti i si
 email possono essere indicati con `--name` e `--email` al primo collegamento;
 `--no-login` evita il login guidato. Dopo il collegamento usa sempre repository
 e identità salvati per il sito. `put --dry-run` non salva collegamento, identità
-o risoluzioni e non invia file. `register` resta separato.
+o risoluzioni e non invia file; mostra anche l’eventuale registrazione prevista.
+
+Da `0.1.0a18`, `put` aggiunge automaticamente al catalogo i siti che mancano,
+nello stesso invio dei file: diventano subito disponibili con `list` e `get`.
+Se un sito è già caricato ma non compare nel catalogo, basta ripetere `put`,
+anche senza modifiche ai contenuti. Le voci già presenti vengono conservate;
+se lo stesso identificativo ha nome, dominio o percorso diversi, il comando
+si ferma prima dell’invio e segnala l’incongruenza. Un conflitto sui contenuti
+o un invio rifiutato non aggiorna il catalogo remoto.
+
+`register` resta disponibile per interventi manuali su un sito già condiviso;
+predispone l’accesso GitHub anche nella copia Git temporanea usata per aggiornare
+il catalogo, riutilizzando l’account già autenticato o avviando il login se necessario.
 
 Al primo `put`, in caso di conflitti viene conservato il collegamento per usare
 `resolve` e ripetere `put`. Se l’invio fallisce, collegamento e copie di recupero
@@ -233,6 +244,57 @@ per aggiornarlo, generare le pagine con composer prima della condivisione.
 Dati personali dell'installazione e bozze email non importate
 nei sorgenti rimangono locali. Il Git interno non modifica lo staging o il ramo
 di un eventuale repository Git già usato nella cartella del sito.
+
+## Conflitti fra modifiche
+
+Sia `get` sia `put` confrontano tre versioni: quella dell’ultimo allineamento,
+i tuoi file locali e la versione attuale su GitHub.
+
+| Situazione | Comportamento |
+| --- | --- |
+| Tu e Marta modificate file diversi | Integra automaticamente le modifiche. |
+| Modificate parti separate dello stesso testo | Prova a unirle automaticamente. |
+| Modificate lo stesso passaggio in modi incompatibili | Si ferma e segnala il conflitto. |
+| Modificate entrambi un’immagine o un altro file binario in modo diverso | Richiede una scelta sull’intero file. |
+| Uno elimina un file mentre l’altro lo modifica | Richiede una scelta fra eliminazione e versione modificata. |
+
+Quando c’è un conflitto, i file di lavoro restano conservati e `put` non invia
+nulla, nemmeno l’eventuale registrazione nel catalogo. Le versioni da confrontare
+sono salvate in `.websmith/collaboration/conflicts/`: `versions.json` indica il
+percorso originale, `base` contiene la versione dell’ultimo allineamento,
+`local` quella locale e `shared` quella condivisa. Una versione assente o
+cancellata è indicata come `null` nei metadati. Non vengono inseriti marcatori
+di conflitto nei file di lavoro.
+
+Per mantenere l’intero file locale:
+
+```bash
+websmith collab resolve contents/it/pages/home.md --use local
+```
+
+Per scegliere l’intero file su GitHub, compresa l’eventuale eliminazione:
+
+```bash
+websmith collab resolve contents/it/pages/home.md --use shared
+```
+
+Sostituire il percorso dell’esempio con quello segnalato. La scelta riguarda
+l’intero file, non soltanto il passaggio in conflitto. Per conservare parti di
+entrambe le versioni, comporre prima il testo desiderato nel file locale e poi
+registrare `--use local`. Con l’agente, chiedere di confrontare le copie e
+proporre una combinazione, scegliendo quali informazioni conservare.
+
+`resolve` registra la decisione senza applicarla: ripetere `get` per applicarla
+localmente, oppure `put` per applicarla e condividere il risultato. Prima di
+applicare gli aggiornamenti Websmith conserva copie di recupero in
+`.websmith/collaboration/backups/`. Se nel frattempo cambia una delle tre
+versioni, la scelta precedente non viene riutilizzata e occorre un nuovo confronto.
+
+Se due `put` arrivano contemporaneamente, Git rifiuta quello rimasto indietro
+senza forzare la sovrascrittura. Ripetere `put` per confrontare la nuova versione
+condivisa; se emergono conflitti, risolverli come sopra. Non è previsto un blocco
+remoto dei file né la modifica simultanea in tempo reale. Come abitudine,
+eseguire `get` prima di iniziare e `put` al termine di un blocco di lavoro.
 
 ## Limiti della prima versione
 

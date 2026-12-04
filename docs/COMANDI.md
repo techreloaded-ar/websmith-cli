@@ -28,9 +28,9 @@ Nei comandi che richiedono SITE come argomento, indicare il percorso assoluto de
 | [`websmith collaboration configure`](#websmith-collaboration-configure) | Configura il catalogo e la tua identità una volta per computer |
 | [`websmith collaboration list`](#websmith-collaboration-list) | Mostra i siti nel catalogo condiviso; avvia l’accesso guidato se necessario |
 | [`websmith collaboration get`](#websmith-collaboration-get) | Scarica il sito o riceve gli aggiornamenti nella cartella corrente, conservando il lavoro locale |
-| [`websmith collaboration register`](#websmith-collaboration-register) | Aggiunge il sito collegato al catalogo condiviso |
+| [`websmith collaboration register`](#websmith-collaboration-register) | Registra manualmente il sito collegato; put lo aggiunge automaticamente |
 | [`websmith collaboration status`](#websmith-collaboration-status) | Mostra il lavoro locale e gli aggiornamenti degli altri |
-| [`websmith collaboration put`](#websmith-collaboration-put) | Collega il sito se necessario e condivide lavoro e output, ricevendo gli aggiornamenti compatibili |
+| [`websmith collaboration put`](#websmith-collaboration-put) | Collega e registra il sito se necessario, condivide lavoro e output e integra gli aggiornamenti compatibili |
 | [`websmith collaboration resolve`](#websmith-collaboration-resolve) | Registra una scelta per un file modificato da più persone |
 | [`websmith import`](#websmith-import) | Acquisisce un sito pubblico senza modificare i sorgenti Websmith |
 | [`websmith browser-install`](#websmith-browser-install) | Installa Chromium per l’acquisizione browser (facoltativo se Chrome è presente) |
@@ -186,13 +186,13 @@ Usa direttamente la cartella corrente (o `--site-root` esplicito), anche se cont
 
 ### websmith collaboration register
 
-Aggiunge il sito collegato al catalogo condiviso.
+Registra manualmente il sito collegato; put lo aggiunge automaticamente.
 
 ```text
 websmith collaboration register [-h]
 ```
 
-Aggiorna il catalogo remoto: richiede un sito collegato e una prima versione già inviata con `put`.
+Registrazione manuale del sito già collegato e condiviso; put lo aggiunge automaticamente al catalogo se manca. Prepara l’accesso GitHub nella copia Git temporanea, riusando l’account autenticato o avviando il login. Conserva le voci esistenti e segnala configurazioni diverse per lo stesso ID.
 
 
 ### websmith collaboration status
@@ -208,7 +208,7 @@ Confronta le versioni senza applicare aggiornamenti o inviare lavoro. Può aggio
 
 ### websmith collaboration put
 
-Collega il sito se necessario e condivide lavoro e output, ricevendo gli aggiornamenti compatibili.
+Collega e registra il sito se necessario, condivide lavoro e output e integra gli aggiornamenti compatibili.
 
 ```text
 websmith collaboration put [-h] [--dry-run] [--message MESSAGE] [--name NAME] [--email EMAIL] [--no-login]
@@ -222,7 +222,7 @@ websmith collaboration put [-h] [--dry-run] [--message MESSAGE] [--name NAME] [-
 | `--email` | No | Identità personale o Git; richiesta al primo collegamento | Email dell’autore per il primo collegamento; riutilizzata se già configurata |
 | `--no-login` | No | Disattivato | Non aprire il browser né preparare GitHub CLI |
 
-Al primo invio prepara accesso GitHub, identità e collegamento usando la configurazione personale o il profilo del gruppo. `--name` e `--email` servono al primo collegamento; `--no-login` evita il login guidato. Conserva repository e autore dei collegamenti esistenti. `--dry-run` non salva un nuovo collegamento, identità o risoluzioni. Conflitti e invii falliti conservano il collegamento per risolvere o riprovare. `register` resta separato. Invia sorgenti e output già presente nel percorso del manifest (normalmente `web/`), integrando gli aggiornamenti compatibili. Non rigenera HTML e non impone validazione editoriale o frontmatter. `--dry-run` non invia nulla. I conflitti conservano le copie; completare il primo `get` prima di inviare.
+Al primo invio prepara accesso GitHub, identità e collegamento usando la configurazione personale o il profilo del gruppo. `--name` e `--email` servono al primo collegamento; `--no-login` evita il login guidato. Conserva repository e autore dei collegamenti esistenti. Aggiunge automaticamente il sito al catalogo se manca, nello stesso commit e invio dei file, anche senza modifiche ai contenuti. Conserva le voci esistenti e segnala configurazioni diverse per lo stesso ID prima dell’invio. `--dry-run` mostra anche la registrazione prevista senza salvare un nuovo collegamento, identità, risoluzioni o catalogo. Conflitti e invii falliti conservano il collegamento per risolvere o riprovare e non registrano il sito remoto. `register` resta per interventi manuali. Invia sorgenti e output già presente nel percorso del manifest (normalmente `web/`), integrando gli aggiornamenti compatibili. Non rigenera HTML e non impone validazione editoriale o frontmatter. I conflitti conservano le copie; completare il primo `get` prima di inviare.
 
 
 ### websmith collaboration resolve
@@ -238,7 +238,7 @@ websmith collaboration resolve [-h] --use {local,shared} path
 | `PATH` | Sì | — | Percorso del file rispetto alla radice del sito |
 | `--use` | Sì | — | Versione locale o condivisa; prima confrontare entrambe. Valori: `local`, `shared`. |
 
-Registra la scelta soltanto per le versioni confrontate. Applicarla con `get` o, dopo il primo download, con `put`. Se una versione cambia, occorre confrontare nuovamente il file.
+Registra la scelta sull’intero file: local conserva la versione locale, shared quella condivisa, inclusa un’eventuale eliminazione. Per combinare le versioni, comporre prima il file locale e poi scegliere local. Applicare la decisione con get o, dopo il primo download, con put. Se una delle tre versioni cambia, occorre confrontare nuovamente il file. Le copie di confronto sono in .websmith/collaboration/conflicts/; quelle di recupero in .websmith/collaboration/backups/.
 
 
 ### websmith import
