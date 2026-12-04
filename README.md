@@ -86,6 +86,12 @@ Websmith prepara GitHub CLI quando manca, apre il browser e riprende dopo
 l'autorizzazione. L'utente deve avere i permessi sul repository del gruppo.
 I dati per firmare le modifiche sono richiesti una sola volta, se mancanti.
 
+Da `0.1.0a17`, `get` scarica la cronologia e i metadati necessari per
+la collaborazione ma, con server che supportano il download parziale (come
+GitHub), riceve soltanto i contenuti e le immagini del sito selezionato.
+Riutilizza i file già disponibili nella cache Git interna. Mostra l’avanzamento
+dei fetch, con limite di 600 secondi per trasferimento e 90 senza attività.
+
 Git deve essere disponibile. GitHub CLI viene recuperato dai pacchetti ufficiali
 con verifica del checksum e conservato nella cache personale; non sono necessari
 privilegi di amministrazione. L'helper di autenticazione viene configurato solo

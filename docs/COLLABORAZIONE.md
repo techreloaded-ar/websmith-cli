@@ -47,6 +47,19 @@ catalogo e permette di scegliere per numero, identificativo o dominio. Se esegui
 da un agente senza terminale interattivo, elenca i siti e chiede di ripetere
 `get IDENTIFICATIVO` con la scelta dell'utente.
 
+Con GitHub e gli altri server che supportano il download parziale, Websmith
+conserva la cronologia dei commit necessaria per confronti, conflitti e invii,
+ma scarica in un unico gruppo i file mancanti del sito selezionato (inclusi
+`web/` e media), non i contenuti degli altri siti né le loro versioni storiche.
+Nei successivi `get` riutilizza gli oggetti disponibili nella cache interna.
+Se il server non supporta il filtro Git, il fetch trasferisce anche i contenuti
+degli altri siti come in precedenza.
+
+Ogni fetch indica l’avanzamento Git quando disponibile, con percentuale, byte
+ricevuti e velocità. Può durare fino a 600 secondi; viene interrotto se per
+90 secondi Git non produce attività. In caso di errore o timeout i file di
+lavoro sono conservati. L’accesso al repository è verificato prima del fetch.
+
 La cartella può contenere file: quelli estranei al sito restano locali e le
 sovrapposizioni con contenuti diversi fermano il trasferimento, conservando i
 sorgenti e le copie per il confronto. Usare `resolve FILE --use local|shared` e

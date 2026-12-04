@@ -17,8 +17,7 @@ jobs:
             target: darwin-x64
           - runner: ubuntu-22.04
             target: linux-x64
-          - runner: windows-latest
-            target: win32-x64
+          # Windows sospeso per v0.1.0a17: ripristinare il target quando torna la distribuzione Windows.
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6

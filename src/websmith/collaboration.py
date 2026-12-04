@@ -11,9 +11,11 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 import uuid
@@ -28,6 +30,10 @@ REPO = '.websmith/collaboration/repository.git'
 MAX_FILE = 25_000_000
 MAX_TOTAL = 250_000_000
 HTTP_POST_BUFFER = 256 * 1024 * 1024
+GIT_TIMEOUT = 90
+TRANSFER_TIMEOUT = 600
+TRANSFER_IDLE_TIMEOUT = 90
+SITE_REMOTE = "websmith-site"
 ID = re.compile(r'[a-z0-9][a-z0-9-]*\Z')
 SHA = re.compile(r'(?:[a-f0-9]{40}|[a-f0-9]{64})\Z')
 ROOT_RULES = ('COMPOSITION_GUIDE.md', 'EDITORIAL_RULES.md', 'TONE_OF_VOICE.md')
@@ -83,6 +89,78 @@ class GitError(CollaborationError):
         super().__init__(message)
 
 
+class TransferTimeout(CollaborationError):
+    pass
+
+
+def transfer_progress(line):
+    # Only display recognized numeric Git progress, never raw remote/helper
+    # output (which can contain credentials or terminal escape sequences).
+    match = re.fullmatch(
+        rb'(?:remote: )?(Enumerating objects|Counting objects|Compressing objects|Receiving objects|Resolving deltas): +'
+        rb'([0-9]+%? *(?:\([0-9]+/[0-9]+\))?(?:, [0-9.]+ [KMG]iB(?: +\| [0-9.]+ [KMG]iB/s)?)?)(?:, done\.)? *',
+        line.strip())
+    if match:
+        return match.group(1).decode() + ': ' + match.group(2).decode()
+
+
+def run_transfer(command, environment, data, action):
+    """Capture Git's diagnostics while showing progress and enforcing two deadlines."""
+    print('Trasferimento Git in corso…', file=sys.stderr, flush=True)
+    # Temporary files avoid pipe deadlocks even when a helper produces output
+    # on both streams, and support Windows as well as Unix.
+    with tempfile.TemporaryDirectory(prefix='websmith-transfer-') as folder:
+        stderr_path = Path(folder) / 'stderr'
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stdin, \
+                stderr_path.open('wb') as stderr, stderr_path.open('rb') as reader:
+            if data is not None:
+                stdin.write(data)
+                stdin.seek(0)
+            process = subprocess.Popen(command, stdin=stdin, stdout=stdout, stderr=stderr,
+                                       env=dict(environment, LC_ALL='C'),
+                                       start_new_session=os.name != 'nt')
+            start = last_activity = time.monotonic()
+            last_display = start - 2
+            pending = b''
+            previous = None
+            try:
+                while True:
+                    finished = process.poll() is not None
+                    chunk = reader.read()
+                    now = time.monotonic()
+                    if chunk:
+                        last_activity = now
+                        lines = re.split(rb'[\r\n]', pending + chunk)
+                        pending = lines.pop()[-4096:]
+                        for line in lines:
+                            progress = transfer_progress(line)
+                            if progress and progress != previous and (now - last_display >= 2 or b'done.' in line):
+                                print(progress, file=sys.stderr, flush=True)
+                                previous, last_display = progress, now
+                    if finished:
+                        break
+                    if now - start >= TRANSFER_TIMEOUT:
+                        raise TransferTimeout(f'L’operazione Git «{action}» ha superato il limite di {TRANSFER_TIMEOUT} secondi. '
+                                              'Il lavoro locale è conservato. Verificare la velocità della connessione e riprovare.')
+                    if now - last_activity >= TRANSFER_IDLE_TIMEOUT:
+                        raise TransferTimeout(f'L’operazione Git «{action}» non mostra attività da {TRANSFER_IDLE_TIMEOUT} secondi. '
+                                              'Il lavoro locale è conservato. Verificare connessione e accesso Git.')
+                    time.sleep(0.1)
+            finally:
+                if process.poll() is None:
+                    if os.name != 'nt':
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    else:
+                        process.kill()
+                    process.wait()
+            stdout.seek(0)
+            reader.seek(0)
+            return subprocess.CompletedProcess(command, process.returncode, stdout.read(), reader.read())
+
+
 def git(*args, repo=None, data=None, env=None, check=True, config=None):
     environment = {k: v for k, v in os.environ.items()
                    if not k.startswith(('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX', 'GIT_OBJECT', 'GIT_ALTERNATE', 'GIT_CONFIG'))}
@@ -95,14 +173,18 @@ def git(*args, repo=None, data=None, env=None, check=True, config=None):
     if repo is not None:
         command += ['--git-dir', str(repo)]
     try:
-        result = subprocess.run([*command, *map(str, args)], input=data, capture_output=True,
-                                env=environment, timeout=90)
+        if args and args[0] == 'fetch':
+            result = run_transfer([*command, 'fetch', '--progress', *map(str, args[1:])],
+                                  environment, data, 'fetch')
+        else:
+            result = subprocess.run([*command, *map(str, args)], input=data, capture_output=True,
+                                    env=environment, timeout=GIT_TIMEOUT)
     except FileNotFoundError:
         from .prerequisites import MISSING_GIT
         raise CollaborationError(MISSING_GIT) from None
     except subprocess.TimeoutExpired:
         action = str(args[0]) if args else 'git'
-        raise CollaborationError(f'L’operazione Git «{action}» ha superato il limite di 90 secondi. '
+        raise CollaborationError(f'L’operazione Git «{action}» ha superato il limite di {GIT_TIMEOUT} secondi. '
                                  'Il lavoro locale è conservato. Verificare connessione e accesso Git; '
                                  'se l’accesso funziona, il trasferimento potrebbe essere troppo lento.') from None
     if check and result.returncode:
@@ -241,7 +323,7 @@ def remove_repository(path):
     shutil.rmtree(path, onerror=retry_readonly)
 
 
-def fetch(repo, remote, branch, *, catalog_only=False):
+def fetch(repo, remote, branch, *, catalog_only=False, site_only=False):
     remote_address(remote)
     branch_name(branch)
     ref = 'refs/heads/' + branch
@@ -257,12 +339,47 @@ def fetch(repo, remote, branch, *, catalog_only=False):
         git('config', '--local', 'remote.catalog.partialclonefilter', 'blob:none', repo=repo)
         git('fetch', '--no-tags', '--no-recurse-submodules', '--depth=1',
             '--filter=blob:none', 'catalog', ref, repo=repo)
+    elif site_only:
+        # Retain all commit/tree history for ancestry and safe merges, but
+        # download only the blobs needed for the selected site. No shallow
+        # boundary is introduced into a repository used for writing.
+        git('config', '--local', f'remote.{SITE_REMOTE}.url', remote, repo=repo)
+        git('config', '--local', f'remote.{SITE_REMOTE}.promisor', 'true', repo=repo)
+        git('config', '--local', f'remote.{SITE_REMOTE}.partialclonefilter', 'blob:none', repo=repo)
+        # ls-remote has already confirmed access and the current branch tip.
+        # Skip even the metadata fetch when the cached ref is still current.
+        advertised = output.split()[0].decode('ascii')
+        cached = git('rev-parse', '--verify', '--quiet', 'refs/websmith/shared^{commit}',
+                     repo=repo, check=False)
+        if SHA.fullmatch(advertised) and cached.returncode == 0 and cached.stdout.decode().strip() == advertised:
+            return advertised
+        git('fetch', '--no-tags', '--no-recurse-submodules', '--filter=blob:none',
+            SITE_REMOTE, ref, repo=repo)
     else:
         git('fetch', '--no-tags', '--no-recurse-submodules', remote, ref, repo=repo)
     commit = git('rev-parse', '--verify', 'FETCH_HEAD^{commit}', repo=repo).stdout.decode().strip()
     if not SHA.fullmatch(commit):
         raise CollaborationError('La versione condivisa non è valida.')
+    if site_only:
+        # A persistent negotiation ref avoids downloading unchanged history
+        # again on subsequent updates (FETCH_HEAD alone is not a normal ref).
+        git('update-ref', 'refs/websmith/shared', commit, repo=repo)
     return commit
+
+
+def prefetch_blobs(repo, oids):
+    if not oids or git('config', '--local', '--get', f'remote.{SITE_REMOTE}.promisor',
+                       repo=repo, check=False).stdout.strip() != b'true':
+        return
+    # --batch-all-objects enumerates stored objects without lazy network calls.
+    present = set(git('cat-file', '--batch-all-objects', '--batch-check=%(objectname)',
+                      repo=repo).stdout.splitlines())
+    missing = sorted(set(oids) - present)
+    if missing:
+        print('Scarico i file del sito selezionato…', file=sys.stderr, flush=True)
+        git('fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head',
+            '--filter=blob:none', '--stdin', SITE_REMOTE, repo=repo,
+            data=b'\n'.join(missing) + b'\n')
 
 
 def blob(repo, commit, name, limit=MAX_FILE):
@@ -375,6 +492,7 @@ def remote_snapshot(repo, commit, choose, prefix=''):
         return result
     scope = [prefix + '/'] if prefix else []
     entries = git('ls-tree', '-r', '-z', commit, '--', *scope, repo=repo).stdout.split(b'\0')
+    selected = []
     for entry in entries:
         if not entry:
             continue
@@ -388,6 +506,9 @@ def remote_snapshot(repo, commit, choose, prefix=''):
             continue
         if info.split()[0] not in {b'100644', b'100755'}:
             raise CollaborationError(f'Il file condiviso {name} è un collegamento o un elemento non supportato.')
+        selected.append((name, info.split()[2]))
+    prefetch_blobs(repo, [oid for _, oid in selected])
+    for name, _ in selected:
         result[name] = blob(repo, commit, (prefix + '/' if prefix else '') + name)
         total += len(result[name])
         if total > MAX_TOTAL:
@@ -530,7 +651,7 @@ def state_for(root):
 
 def plan(root, state, use_resolutions=True):
     repo = repository_path(root)
-    commit = fetch(repo, state['remote'], state['branch'])
+    commit = fetch(repo, state['remote'], state['branch'], site_only=True)
     base = state['base']
     if base and (not commit or git('merge-base', '--is-ancestor', base, commit, repo=repo, check=False).returncode):
         raise CollaborationError('La cronologia condivisa è cambiata. Il lavoro locale è conservato: verificare il repository prima di ricollegare il sito.')
@@ -559,8 +680,20 @@ def plan(root, state, use_resolutions=True):
 
 
 def repository_manifest(repo, commit, prefix):
-    names = [prefix + '/' + name for name in (MANIFEST, LEGACY_MANIFEST)
-             if has_blob(repo, commit, prefix + '/' + name)]
+    if not commit:
+        return None
+    candidates = [prefix + '/' + name for name in (MANIFEST, LEGACY_MANIFEST)]
+    entries = git('ls-tree', '-z', commit, '--', *candidates, repo=repo).stdout.split(b'\0')
+    names, oids = [], []
+    for entry in filter(None, entries):
+        info, raw_name = entry.split(b'\t', 1)
+        name = raw_name.decode('utf-8')
+        if name in candidates:
+            if info.split()[0] not in {b'100644', b'100755'}:
+                raise CollaborationError('Il manifest condiviso non è un file regolare.')
+            names.append(name)
+            oids.append(info.split()[2])
+    prefetch_blobs(repo, oids)
     if len(names) > 1:
         raise CollaborationError('La versione condivisa contiene due manifest. Conservare una sola configurazione.')
     return names[0] if names else None
@@ -635,7 +768,12 @@ def commit_snapshot(repo, remote_commit, shared, merged, name, email, message, p
             else:
                 oid = git('hash-object', '-w', '--stdin', data=merged[source_path], repo=repo).stdout.decode().strip()
                 git('update-index', '--add', '--cacheinfo', '100644', oid, path, repo=repo, env=environment)
-        tree = git('write-tree', repo=repo, env=environment).stdout.decode().strip()
+        # In a partial repository, untouched blobs belong to the existing
+        # remote commit and need not be materialized just to reconstruct its tree.
+        partial = git('config', '--local', '--get', f'remote.{SITE_REMOTE}.promisor',
+                      repo=repo, check=False).stdout.strip() == b'true'
+        tree = git('write-tree', *(['--missing-ok'] if partial else []),
+                   repo=repo, env=environment).stdout.decode().strip()
         parents = ['-p', remote_commit] if remote_commit else []
         commit = git('commit-tree', tree, *parents, data=message.encode(), repo=repo, env=environment).stdout.decode().strip()
         # Keep a recovery ref even if upload or applying the local snapshot fails.
@@ -655,7 +793,7 @@ def configure(args):
     with tempfile.TemporaryDirectory() as folder:
         repo = Path(folder) / 'catalog.git'
         init_repo(repo)
-        catalog_entries(repo, fetch(repo, config['catalog'], config['branch']))
+        catalog_entries(repo, fetch(repo, config['catalog'], config['branch'], catalog_only=True))
     path = config_path(args)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_plan(path.parent, {path.name: encoded(config)})
@@ -751,7 +889,7 @@ def check_requested_site(args, root, state):
     repo = repository_path(root)
     from .onboarding import ensure_access
     ensure_access(args, repo, dict(catalog=state['remote']))
-    commit = fetch(repo, state['remote'], state['branch'])
+    commit = fetch(repo, state['remote'], state['branch'], site_only=True)
     matches = [site for site in catalog_entries(repo, commit) if matches_site(site, args.site_id)]
     if len(matches) != 1 or matches[0]['id'] != state['site_id']:
         raise CollaborationError(f'La cartella corrente è già collegata al sito «{state["site_id"]}». '
@@ -864,7 +1002,7 @@ def register(args):
         with tempfile.TemporaryDirectory(prefix='websmith-register-') as folder:
             repo = Path(folder) / 'catalog.git'
             init_repo(repo)
-            commit = fetch(repo, config['catalog'], config['branch'])
+            commit = fetch(repo, config['catalog'], config['branch'], site_only=True)
             sites = catalog_entries(repo, commit)
             item = dict(id=state['site_id'], name=data['site']['name'], url=data['site']['base_url'],
                         path=site_directory(state['site_id'], state['path']))

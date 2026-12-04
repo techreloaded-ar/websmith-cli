@@ -806,6 +806,59 @@ class CollaborationCatalogTests(unittest.TestCase):
                           repo=self.remote).stdout.decode().strip()
         self.assertNotIn(site_blob, self.local_objects())
 
+    def test_site_fetch_keeps_history_but_only_materializes_selected_blobs_and_pushes(self):
+        extra = {'sites/othersite/media/other.bin': b'Unrelated site image',
+                 'sites/miosito/media/image.bin': b'New image'}
+        files = dict(self.files, **extra)
+        latest = c.commit_snapshot(self.remote, self.commit, self.files, files,
+                                   'Test', 'test@example.test', 'Another site')
+        c.git('update-ref', 'refs/heads/main', latest, repo=self.remote)
+        commit = c.fetch(self.repo, self.remote.as_uri(), 'main', site_only=True)
+        self.assertEqual(commit, latest)
+        self.assertIn(self.previous, self.local_objects())
+        self.assertFalse((self.repo / 'shallow').exists())
+        selected = c.Selection({'media'}, set())
+        self.assertEqual(c.remote_snapshot(self.repo, commit, selected, 'sites/miosito'),
+                         {'media/image.bin': b'New image'})
+        unrelated = c.git('rev-parse', latest + ':sites/othersite/media/other.bin',
+                          repo=self.remote).stdout.decode().strip()
+        old_image = c.git('rev-parse', self.commit + ':sites/miosito/media/image.bin',
+                          repo=self.remote).stdout.decode().strip()
+        self.assertNotIn(unrelated, self.local_objects())
+        self.assertNotIn(old_image, self.local_objects())
+        with patch.object(c, 'run_transfer', wraps=c.run_transfer) as transfer:
+            c.fetch(self.repo, self.remote.as_uri(), 'main', site_only=True)
+            c.remote_snapshot(self.repo, commit, selected, 'sites/miosito')
+        # Neither metadata nor unchanged selected blobs need to be fetched again.
+        self.assertEqual(transfer.call_count, 0)
+        prepared = c.commit_snapshot(self.repo, commit, {'media/image.bin': b'New image'},
+                                     {'media/image.bin': b'My edit'}, 'Test', 'test@example.test',
+                                     'Edit', prefix='sites/miosito')
+        c.push(self.repo, self.remote.as_uri(), prepared, 'main')
+        self.assertEqual(c.blob(self.remote, prepared, 'sites/othersite/media/other.bin'),
+                         b'Unrelated site image')
+        self.assertEqual(c.blob(self.remote, prepared, 'sites/miosito/media/image.bin'), b'My edit')
+        self.assertNotIn(unrelated, self.local_objects())
+        self.assertEqual(c.git('merge-base', '--is-ancestor', self.previous, prepared,
+                               repo=self.repo, check=False).returncode, 0)
+        # A subsequent update receives changes only for the selected site.
+        update = c.commit_snapshot(self.remote, prepared,
+                                   {'sites/miosito/media/image.bin': b'My edit'},
+                                   {'sites/miosito/media/image.bin': b'Team edit'}, 'Test', 'test@example.test', 'Update')
+        c.git('update-ref', 'refs/heads/main', update, repo=self.remote)
+        fetched = c.fetch(self.repo, self.remote.as_uri(), 'main', site_only=True)
+        self.assertEqual(c.remote_snapshot(self.repo, fetched, selected, 'sites/miosito'),
+                         {'media/image.bin': b'Team edit'})
+        self.assertNotIn(unrelated, self.local_objects())
+
+    def test_site_fetch_falls_back_when_server_cannot_filter(self):
+        c.git('config', 'uploadpack.allowFilter', 'false', repo=self.remote)
+        commit = c.fetch(self.repo, self.remote.as_uri(), 'main', site_only=True)
+        self.assertEqual(commit, self.commit)
+        self.assertIn(self.previous, self.local_objects())
+        self.assertEqual(c.remote_snapshot(self.repo, commit, c.Selection({'media'}, set()), 'sites/miosito'),
+                         {'media/image.bin': b'Site image data'})
+
     def test_regular_fetch_keeps_history_and_site_files(self):
         c.fetch(self.repo, self.remote.as_uri(), 'main')
         self.assertIn(self.previous, self.local_objects())
@@ -916,9 +969,49 @@ class CollaborationPushTests(unittest.TestCase):
                 run.assert_called_once()
 
 
+class CollaborationTransferTests(unittest.TestCase):
+    def transfer(self, code, *, idle=1, total=8):
+        with patch.object(c, 'TRANSFER_IDLE_TIMEOUT', idle), patch.object(c, 'TRANSFER_TIMEOUT', total):
+            return c.run_transfer([sys.executable, '-u', '-c', code], os.environ, None, 'fetch')
+
+    def test_slow_active_transfer_is_not_interrupted_and_reports_progress(self):
+        code = ("import sys,time; "
+                "[(sys.stderr.write(f'Receiving objects: {i*25}% ({i}/4), 1.25 MiB | 1.25 MiB/s\\r'), "
+                "sys.stderr.flush(), time.sleep(.4)) for i in range(1,5)]; "
+                "sys.stderr.write('Receiving objects: 100% (4/4), 5.00 MiB | 1.25 MiB/s, done.\\n'); "
+                "sys.stderr.write('secret-token=do-not-display\\n'); print('ok')")
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            result = self.transfer(code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b'ok', result.stdout)
+        self.assertIn('100%', output.getvalue())
+        self.assertIn('1.25 MiB/s', output.getvalue())
+        self.assertNotIn('do-not-display', output.getvalue())
+
+    def test_inactive_transfer_is_interrupted(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(c.TransferTimeout, 'non mostra attività da 0.4 secondi'):
+                self.transfer('import time; time.sleep(10)', idle=.4)
+
+    def test_active_transfer_has_a_total_deadline(self):
+        code = "import sys,time; [(sys.stderr.write('Receiving objects: 1% (1/100)\\r'), sys.stderr.flush(), time.sleep(.1)) for _ in range(100)]"
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(c.TransferTimeout, 'limite di 0.8 secondi'):
+                self.transfer(code, idle=2, total=.8)
+
+    def test_git_fetch_explicitly_requests_progress(self):
+        completed = subprocess.CompletedProcess(['git'], 0, b'', b'')
+        with patch.object(c, 'run_transfer', return_value=completed) as transfer:
+            c.git('fetch', 'origin', 'main')
+        command = transfer.call_args.args[0]
+        self.assertIn('--progress', command)
+        self.assertIn('origin', command)
+
+
 class CollaborationInputTests(unittest.TestCase):
     def test_git_timeout_identifies_operation_without_leaking_arguments_or_stderr(self):
-        for action in ('fetch', 'ls-remote', 'cat-file'):
+        for action in ('ls-remote', 'cat-file'):
             expired = subprocess.TimeoutExpired(['git', action, 'sensitive-argument'], 90,
                                                  stderr=b'sensitive-stderr')
             with self.subTest(action=action), patch.object(c.subprocess, 'run', side_effect=expired):
